@@ -13,6 +13,7 @@ import com.otel.rezervasyon.repository.OdaRepository;
 import com.otel.rezervasyon.repository.RezervasyonRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -26,6 +27,7 @@ public class RezervasyonService {
     private final OdaRepository odaRepository;
     private final MailService mailService;
 
+    @Transactional(rollbackFor = Exception.class)
     public Rezervasyon rezervasyonOlustur(RezervasyonRequest request, String kullaniciAdi) {
         Kullanici kullanici = kullaniciRepository.findByKullaniciAdi(kullaniciAdi)
                 .orElseThrow(() -> new IllegalArgumentException("Kullanici bulunamadi."));
@@ -42,7 +44,8 @@ public class RezervasyonService {
                     .orElseThrow(() -> new IllegalArgumentException("Misafir bulunamadi: " + request.getMisafirId()));
         }
 
-        Oda oda = odaRepository.findById(request.getOdaId())
+        // Eszamanli cifte rezervasyon yarisini (race condition) onlemek icin Oda satirini kilitle
+        Oda oda = odaRepository.findByIdForUpdate(request.getOdaId())
                 .orElseThrow(() -> new IllegalArgumentException("Oda bulunamadi: " + request.getOdaId()));
 
         if (request.getKisiSayisi() == null || request.getKisiSayisi() < 1) {
@@ -60,10 +63,9 @@ public class RezervasyonService {
         rezervasyon.setKisiSayisi(request.getKisiSayisi());
         rezervasyon.setDurum(kullanici.getRol() == Rol.misafir ? RezervasyonDurum.beklemede : RezervasyonDurum.onayli);
 
-        // Tarih ve cakisma kontrolunu MySQL trigger'i (trg_rezervasyon_cakisma_insert) otomatik yapar
-        Rezervasyon kayitli = rezervasyonRepository.save(rezervasyon);
+        Rezervasyon kayitli = rezervasyonRepository.saveAndFlush(rezervasyon);
 
-        mailService.mailGonder(
+        mailService.mailGonderCommitSonrasi(
                 misafir.getEPosta(),
                 "Rezervasyonunuz Olusturuldu (#" + kayitli.getId() + ")",
                 "Sayin " + misafir.getAd() + " " + misafir.getSoyad() + ",\n"
@@ -86,6 +88,7 @@ public class RezervasyonService {
         return rezervasyonRepository.findAll();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public Rezervasyon durumGuncelle(Integer rezervasyonId, RezervasyonDurum yeniDurum, String kullaniciAdi) {
         Kullanici kullanici = kullaniciRepository.findByKullaniciAdi(kullaniciAdi)
                 .orElseThrow(() -> new IllegalArgumentException("Kullanici bulunamadi."));
@@ -104,10 +107,15 @@ public class RezervasyonService {
             }
         }
 
-        rezervasyon.setDurum(yeniDurum);
-        Rezervasyon guncel = rezervasyonRepository.save(rezervasyon);
+        // Iptalden onayli/beklemede durumuna geciste eszamanli cakismayi onlemek icin Oda satirini kilitle
+        if (yeniDurum == RezervasyonDurum.onayli || yeniDurum == RezervasyonDurum.beklemede) {
+            odaRepository.findByIdForUpdate(rezervasyon.getOda().getId());
+        }
 
-        mailService.mailGonder(
+        rezervasyon.setDurum(yeniDurum);
+        Rezervasyon guncel = rezervasyonRepository.saveAndFlush(rezervasyon);
+
+        mailService.mailGonderCommitSonrasi(
                 guncel.getMisafir().getEPosta(),
                 "Rezervasyon Durumu Guncellendi (#" + guncel.getId() + ")",
                 "Sayin " + guncel.getMisafir().getAd() + " " + guncel.getMisafir().getSoyad() + ",\n"

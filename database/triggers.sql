@@ -1,6 +1,5 @@
 USE OtelRezervasyonDB;
 
--- Tekrar çalıştırıldığında hata vermemesi için eski trigger'ları temizle
 DROP TRIGGER IF EXISTS trg_rezervasyon_cakisma_insert;
 DROP TRIGGER IF EXISTS trg_rezervasyon_cakisma_update;
 DROP TRIGGER IF EXISTS trg_konaklama_checkin;
@@ -10,8 +9,7 @@ DROP TRIGGER IF EXISTS trg_odeme_log_insert;
 
 DELIMITER //
 
-
--- 1. TRIGGER GRUBU: Çakışan Rezervasyon ve Tarih Kontrolü
+-- 1. TRIGGER GRUBU: Çakışan Rezervasyon, Bakım ve Tarih Kontrolü
 
 CREATE TRIGGER trg_rezervasyon_cakisma_insert
 BEFORE INSERT ON Rezervasyon
@@ -25,16 +23,18 @@ BEGIN
         SET MESSAGE_TEXT = 'HATA: Cikis tarihi giris tarihinden sonra olmalidir.';
     END IF;
 
-    SELECT durum INTO v_oda_durum
-    FROM Oda
-    WHERE id = NEW.oda_id;
-
-    IF v_oda_durum = 'bakimda' THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'HATA: Bakimda olan bir odaya rezervasyon yapilamaz.';
-    END IF;
-
     IF NEW.durum IN ('beklemede', 'onayli') THEN
+        -- Yarış durumunu (race condition) DB seviyesinde de engellemek için Oda satırını kilitle
+        SELECT durum INTO v_oda_durum
+        FROM Oda
+        WHERE id = NEW.oda_id
+        FOR UPDATE;
+
+        IF v_oda_durum = 'bakimda' THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'HATA: Bakimda olan bir odaya rezervasyon yapilamaz.';
+        END IF;
+
         SELECT COUNT(*) INTO v_cakisma_sayisi
         FROM Rezervasyon
         WHERE oda_id = NEW.oda_id
@@ -54,6 +54,7 @@ BEFORE UPDATE ON Rezervasyon
 FOR EACH ROW
 BEGIN
     DECLARE v_cakisma_sayisi INT DEFAULT 0;
+    DECLARE v_oda_durum VARCHAR(20);
 
     IF NEW.cikis_tarihi <= NEW.giris_tarihi THEN
         SIGNAL SQLSTATE '45000'
@@ -61,6 +62,16 @@ BEGIN
     END IF;
 
     IF NEW.durum IN ('beklemede', 'onayli') THEN
+        SELECT durum INTO v_oda_durum
+        FROM Oda
+        WHERE id = NEW.oda_id
+        FOR UPDATE;
+
+        IF v_oda_durum = 'bakimda' THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'HATA: Bakimda olan bir oda icin rezervasyon aktiflestirilemez.';
+        END IF;
+
         SELECT COUNT(*) INTO v_cakisma_sayisi
         FROM Rezervasyon
         WHERE oda_id = NEW.oda_id
@@ -75,7 +86,6 @@ BEGIN
         END IF;
     END IF;
 END //
-
 
 -- 2. TRIGGER GRUBU: Check-in / Check-out Oda Durumu Güncelleme
 
@@ -116,7 +126,6 @@ BEGIN
         WHERE id = NEW.rezervasyon_id;
     END IF;
 END //
-
 
 -- 3. TRIGGER GRUBU: Rezervasyon ve Ödeme Değişikliklerini Loglama
 

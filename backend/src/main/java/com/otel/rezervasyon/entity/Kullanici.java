@@ -1,18 +1,15 @@
 package com.otel.rezervasyon.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.otel.rezervasyon.entity.enums.Rol;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
 @Table(name = "Kullanici")
 @Getter
 @Setter
-@NoArgsConstructor
-@AllArgsConstructor
 public class Kullanici {
 
     @Id
@@ -22,7 +19,8 @@ public class Kullanici {
     @Column(name = "kullanici_adi", nullable = false, unique = true, length = 50)
     private String kullaniciAdi;
 
-    @Column(name = "sifre", nullable = false, length = 255)
+    @JsonIgnore
+    @Column(name = "sifre", nullable = false)
     private String sifre;
 
     @Enumerated(EnumType.STRING)

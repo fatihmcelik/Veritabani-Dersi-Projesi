@@ -34,7 +34,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/odalar/**", "/api/oda-tipleri/**", "/api/ek-hizmetler/**", "/api/sezon-fiyatlari/**").permitAll()
-                        .requestMatchers("/api/misafirler/profilim").authenticated()
+                        .requestMatchers("/api/misafirler/profilim", "/api/konaklamalar/benim").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/personeller/kat-gorevlileri").hasAnyRole("RESEPSIYON", "YONETICI")
                         .requestMatchers(HttpMethod.PATCH, "/api/odalar/*/durum").hasAnyRole("RESEPSIYON", "YONETICI")
                         .requestMatchers("/api/personeller/**", "/api/raporlar/**", "/api/loglar/**").hasRole("YONETICI")

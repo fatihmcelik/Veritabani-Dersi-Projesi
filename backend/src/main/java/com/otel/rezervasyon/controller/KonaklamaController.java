@@ -21,6 +21,11 @@ public class KonaklamaController {
         return ResponseEntity.ok(konaklamaService.aktifKonaklamalariGetir());
     }
 
+    @GetMapping("/benim")
+    public ResponseEntity<Object> benimKonaklamalarim(Authentication authentication) {
+        return ResponseEntity.ok(konaklamaService.benimKonaklamalarim(authentication.getName()));
+    }
+
     @PostMapping("/check-in")
     public ResponseEntity<Object> checkIn(@RequestBody CheckInRequest request, Authentication authentication) {
         return ResponseEntity.ok(konaklamaService.checkInYap(request, authentication.getName()));
@@ -37,7 +42,11 @@ public class KonaklamaController {
     }
 
     @PostMapping("/{id}/check-out")
-    public ResponseEntity<Object> checkOut(@PathVariable Integer id, @RequestBody CheckOutRequest request) {
-        return ResponseEntity.ok(konaklamaService.checkOutVeOdemeYap(id, request));
+    public ResponseEntity<Object> checkOut(
+            @PathVariable Integer id,
+            @RequestBody CheckOutRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(konaklamaService.checkOutVeOdemeYap(id, request, authentication));
     }
 }
