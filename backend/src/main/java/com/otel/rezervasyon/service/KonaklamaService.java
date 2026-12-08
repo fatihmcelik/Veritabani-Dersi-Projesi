@@ -4,6 +4,7 @@ import com.otel.rezervasyon.dto.CheckInRequest;
 import com.otel.rezervasyon.dto.CheckOutRequest;
 import com.otel.rezervasyon.dto.EkHizmetEkleRequest;
 import com.otel.rezervasyon.entity.*;
+import com.otel.rezervasyon.entity.enums.OdemeTuru;
 import com.otel.rezervasyon.entity.enums.RezervasyonDurum;
 import com.otel.rezervasyon.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,8 @@ public class KonaklamaService {
     private final KonaklamaHizmetiRepository konaklamaHizmetiRepository;
     private final OdemeRepository odemeRepository;
     private final OtelProcedureViewRepository procedureViewRepository;
+    private final IyzicoService iyzicoService;
+    private final MailService mailService;
 
     public List<Konaklama> aktifKonaklamalariGetir() {
         return konaklamaRepository.findByGercekCikisZamaniIsNull();
@@ -98,16 +101,21 @@ public class KonaklamaService {
             throw new IllegalArgumentException("Odeme turu (nakit/kart) zorunludur.");
         }
 
-        //  Check-out saatini isle (trg_konaklama_checkout odayi 'temizlikte', rezervasyonu 'tamamlandi' yapar)
+        // 1. Adim: Check-out saatini isle 
         konaklama.setGercekCikisZamani(LocalDateTime.now());
         konaklamaRepository.saveAndFlush(konaklama);
 
-        // ROLLBACK kaniti: Odeme adiminda hata olursa check-out ve trigger guncellemeleri geri alinir
         if (Boolean.TRUE.equals(request.getHataSimulasyonu())) {
             throw new IllegalStateException("Odeme sirasinda simule edilen hata olustu! Tum islemler geri alindi (ROLLBACK).");
         }
 
-        //  Odemeyi kaydet (trg_odeme_log_insert IslemLog'a yazar)
+        // 2. Adim: Kart odemesiyse iyzico Sandbox'tan tahsilat yap 
+        String iyzicoPaymentId = null;
+        if (request.getOdemeTuru() == OdemeTuru.kart) {
+            iyzicoPaymentId = iyzicoService.kartIleOdemeAl(konaklama, request.getOdemeTutari(), request.getKartBilgisi());
+        }
+
+        // 3. Adim: Odemeyi veritabanina kaydet 
         Odeme odeme = new Odeme();
         odeme.setKonaklama(konaklama);
         odeme.setTutar(request.getOdemeTutari());
@@ -115,10 +123,20 @@ public class KonaklamaService {
         odeme.setTarih(LocalDateTime.now());
         Odeme kayitliOdeme = odemeRepository.save(odeme);
 
+        // 4. Adim: Misafire check-out ve odeme makbuzu maili gonder
+        Misafir misafir = konaklama.getRezervasyon().getMisafir();
+        String icerik = "Sayin " + misafir.getAd() + " " + misafir.getSoyad() + ",\n\n"
+                + "Oda " + konaklama.getRezervasyon().getOda().getOdaNumarasi() + " icin check-out ve "
+                + kayitliOdeme.getTutar() + " TL (" + kayitliOdeme.getOdemeTuru() + ") tutarindaki odemeniz alinmistir.\n"
+                + (iyzicoPaymentId != null ? "iyzico Islem No: " + iyzicoPaymentId + "\n" : "")
+                + "Bizi tercih ettiginiz icin tesekkur ederiz.";
+        mailService.mailGonder(misafir.getEPosta(), "Check-out ve Odeme Bilgilendirmesi", icerik);
+
         Map<String, Object> sonuc = new LinkedHashMap<>();
         sonuc.put("mesaj", "Check-out ve odeme basariyla tamamlandi.");
         sonuc.put("konaklamaId", konaklama.getId());
         sonuc.put("odemeId", kayitliOdeme.getId());
+        sonuc.put("iyzicoPaymentId", iyzicoPaymentId);
         sonuc.put("odenenTutar", kayitliOdeme.getTutar());
         sonuc.put("odemeTuru", kayitliOdeme.getOdemeTuru());
         sonuc.put("cikisZamani", konaklama.getGercekCikisZamani());

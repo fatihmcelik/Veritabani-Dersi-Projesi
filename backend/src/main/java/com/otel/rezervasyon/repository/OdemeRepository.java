@@ -7,4 +7,5 @@ import java.util.List;
 
 public interface OdemeRepository extends JpaRepository<Odeme, Integer> {
     List<Odeme> findByKonaklamaId(Integer konaklamaId);
+    List<Odeme> findAllByOrderByTarihDesc();
 }

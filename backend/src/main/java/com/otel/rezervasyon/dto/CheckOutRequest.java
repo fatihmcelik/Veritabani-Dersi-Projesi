@@ -11,5 +11,6 @@ import java.math.BigDecimal;
 public class CheckOutRequest {
     private BigDecimal odemeTutari;
     private OdemeTuru odemeTuru;
-    private Boolean hataSimulasyonu = false; 
+    private KartBilgisiRequest kartBilgisi; 
+    private Boolean hataSimulasyonu = false;
 }

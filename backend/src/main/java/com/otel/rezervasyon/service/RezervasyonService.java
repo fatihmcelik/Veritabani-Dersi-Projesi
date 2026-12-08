@@ -24,6 +24,7 @@ public class RezervasyonService {
     private final KullaniciRepository kullaniciRepository;
     private final MisafirRepository misafirRepository;
     private final OdaRepository odaRepository;
+    private final MailService mailService;
 
     public Rezervasyon rezervasyonOlustur(RezervasyonRequest request, String kullaniciAdi) {
         Kullanici kullanici = kullaniciRepository.findByKullaniciAdi(kullaniciAdi)
@@ -60,7 +61,17 @@ public class RezervasyonService {
         rezervasyon.setDurum(kullanici.getRol() == Rol.misafir ? RezervasyonDurum.beklemede : RezervasyonDurum.onayli);
 
         // Tarih ve cakisma kontrolunu MySQL trigger'i (trg_rezervasyon_cakisma_insert) otomatik yapar
-        return rezervasyonRepository.save(rezervasyon);
+        Rezervasyon kayitli = rezervasyonRepository.save(rezervasyon);
+
+        mailService.mailGonder(
+                misafir.getEPosta(),
+                "Rezervasyonunuz Olusturuldu (#" + kayitli.getId() + ")",
+                "Sayin " + misafir.getAd() + " " + misafir.getSoyad() + ",\n"
+                        + kayitli.getGirisTarihi() + " - " + kayitli.getCikisTarihi()
+                        + " tarihleri icin Oda " + oda.getOdaNumarasi() + " rezervasyonunuz alindi. Durum: " + kayitli.getDurum()
+        );
+
+        return kayitli;
     }
 
     public List<Rezervasyon> rezervasyonlariListele(String kullaniciAdi) {
@@ -94,6 +105,15 @@ public class RezervasyonService {
         }
 
         rezervasyon.setDurum(yeniDurum);
-        return rezervasyonRepository.save(rezervasyon);
+        Rezervasyon guncel = rezervasyonRepository.save(rezervasyon);
+
+        mailService.mailGonder(
+                guncel.getMisafir().getEPosta(),
+                "Rezervasyon Durumu Guncellendi (#" + guncel.getId() + ")",
+                "Sayin " + guncel.getMisafir().getAd() + " " + guncel.getMisafir().getSoyad() + ",\n"
+                        + "#" + guncel.getId() + " numarali rezervasyonunuzun yeni durumu: " + guncel.getDurum()
+        );
+
+        return guncel;
     }
 }
