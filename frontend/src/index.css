@@ -1,19 +1,301 @@
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "Playfair Display", Georgia, serif;
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  
+  --color-linen: #FAF8F4;
+  --color-stone: #F1ECE3;
+  --color-hairline: #E6DFD3;
+  --color-pine: #11241E;
+  --color-pine-light: #1D3A31;
+  --color-terracotta: #D4653E;
+  --color-terracotta-dark: #B54F2C;
+  --color-sage: #62746D;
 
-  --color-ivory: #FAF8F5;
-  --color-cream: #F2ECE1;
-  --color-navy: #132238;
-  --color-navy-light: #1E3454;
-  --color-gold: #C59B5F;
-  --color-gold-dark: #A67E43;
+  /* Panellerle geriye dönük uyumlu köprü değişkenler */
+  --color-ivory: #FAF8F4;
+  --color-cream: #EBE4D8;
+  --color-navy: #11241E;
+  --color-navy-light: #1D3A31;
+  --color-gold: #D4653E;
+  --color-gold-dark: #B54F2C;
+
+  --font-serif: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 @layer base {
-  h1, h2, h3, .font-heading {
-    font-family: var(--font-serif);
+  html {
+    scroll-behavior: smooth;
   }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-linen);
+    color: var(--color-pine);
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-serif);
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Özel Akıcı Animasyonlar */
+@keyframes kenburns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.09) translate3d(-1.5%, -1%, 0);
+  }
+}
+
+@keyframes marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes progressFill {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+@keyframes fadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-kenburns {
+  animation: kenburns 8s ease-out forwards;
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee 28s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+.animate-progress {
+  animation: progressFill 5.5s linear forwards;
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-float {
+  animation: floatSlow 4.5s ease-in-out infinite;
+}
+
+
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body,
+html.dark .bg-linen,
+html.dark .bg-ivory {
+  background-color: #0D1512;
+  color: #F2EFE9;
+}
+
+html.dark .bg-linen\/80 {
+  background-color: rgba(13, 21, 18, 0.85);
+}
+
+html.dark .bg-linen\/60,
+html.dark .bg-linen\/50,
+html.dark .bg-linen\/40,
+html.dark .bg-ivory\/60,
+html.dark .bg-ivory\/50,
+html.dark .bg-ivory\/40 {
+  background-color: rgba(19, 31, 26, 0.75);
+}
+
+html.dark .bg-white {
+  background-color: #15221D;
+}
+
+html.dark .bg-white\/95,
+html.dark .bg-white\/92,
+html.dark .bg-white\/90 {
+  background-color: rgba(21, 34, 29, 0.94);
+}
+
+html.dark .bg-white\/85 {
+  background-color: rgba(17, 29, 24, 0.9);
+}
+
+html.dark .bg-stone,
+html.dark .bg-stone\/80,
+html.dark .bg-stone\/70,
+html.dark .bg-stone\/60,
+html.dark .bg-stone\/40,
+html.dark .bg-cream,
+html.dark .bg-cream\/70,
+html.dark .bg-cream\/60 {
+  background-color: #1C2E27;
+}
+
+html.dark .bg-pine,
+html.dark .bg-navy {
+  background-color: #1C382E;
+}
+
+html.dark .bg-pine\/85,
+html.dark .bg-pine\/80 {
+  background-color: rgba(17, 36, 30, 0.9);
+}
+
+html.dark .border-hairline,
+html.dark .border-hairline\/80,
+html.dark .border-hairline\/70,
+html.dark .border-hairline\/60,
+html.dark .border-cream,
+html.dark .border-white\/60 {
+  border-color: #263C34;
+}
+
+html.dark .divide-hairline > :not(:last-child),
+html.dark .divide-cream > :not(:last-child) {
+  border-color: #263C34;
+}
+
+html.dark .text-pine,
+html.dark .text-navy {
+  color: #F2EFE9;
+}
+
+html.dark .text-pine\/80,
+html.dark .text-pine\/75,
+html.dark .text-pine\/70,
+html.dark .text-navy\/75,
+html.dark .text-navy\/70 {
+  color: #D2DCD7;
+}
+
+html.dark .text-sage {
+  color: #9BB0A7;
+}
+
+html.dark .hover\:bg-linen:hover,
+html.dark .hover\:bg-linen\/60:hover,
+html.dark .hover\:bg-linen\/50:hover,
+html.dark .hover\:bg-linen\/40:hover,
+html.dark .hover\:bg-stone:hover,
+html.dark .hover\:bg-stone\/80:hover,
+html.dark .hover\:bg-cream:hover,
+html.dark .hover\:bg-white:hover,
+html.dark .focus\:bg-white:focus {
+  background-color: #1E322B;
+}
+
+html.dark .hover\:text-pine:hover {
+  color: #FFFFFF;
+}
+
+/* Form elemanları */
+html.dark input:not([type="checkbox"]):not([type="range"]),
+html.dark select,
+html.dark textarea {
+  background-color: #0F1A16;
+  color: #F2EFE9;
+  border-color: #2A433A;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #6F867D;
+}
+
+/* Durum rozetleri ve vurgulu kartlar */
+html.dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.16);
+}
+html.dark .text-emerald-800,
+html.dark .text-emerald-700 {
+  color: #6EE7B7;
+}
+html.dark .border-emerald-200,
+html.dark .border-emerald-200\/80 {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html.dark .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.16);
+}
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/25 {
+  background-color: rgba(245, 158, 11, 0.1);
+}
+html.dark .text-amber-900,
+html.dark .text-amber-800,
+html.dark .text-amber-700 {
+  color: #FCD34D;
+}
+html.dark .border-amber-200,
+html.dark .border-amber-200\/80 {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+html.dark .bg-rose-100 {
+  background-color: rgba(244, 63, 94, 0.16);
+}
+html.dark .bg-rose-50\/25,
+html.dark .hover\:bg-rose-50:hover {
+  background-color: rgba(244, 63, 94, 0.12);
+}
+html.dark .text-rose-800,
+html.dark .text-rose-700 {
+  color: #FDA4AF;
+}
+html.dark .border-rose-200,
+html.dark .border-rose-200\/80 {
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+/* Recharts karanlık mod uyumu */
+html.dark .recharts-cartesian-grid line {
+  stroke: #263C34;
+}
+html.dark .recharts-cartesian-axis-tick-value {
+  fill: #9BB0A7 !important;
+}
+html.dark .recharts-legend-item-text {
+  color: #D2DCD7 !important;
+}
+html.dark .recharts-default-tooltip {
+  background-color: #15221D !important;
+  border-color: #2A433A !important;
+  color: #F2EFE9 !important;
+  border-radius: 12px;
 }

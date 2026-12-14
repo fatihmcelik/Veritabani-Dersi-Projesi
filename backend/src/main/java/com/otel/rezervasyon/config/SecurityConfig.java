@@ -33,14 +33,29 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/odalar/**", "/api/oda-tipleri/**", "/api/ek-hizmetler/**", "/api/sezon-fiyatlari/**").permitAll()
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/odalar/**",
+                                "/api/oda-tipleri/**",
+                                "/api/ek-hizmetler/**",
+                                "/api/sezon-fiyatlari/**",
+                                "/api/degerlendirmeler/ozet",
+                                "/api/degerlendirmeler/liste"
+                        ).permitAll()
                         .requestMatchers("/api/misafirler/profilim", "/api/konaklamalar/benim").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/personeller/kat-gorevlileri").hasAnyRole("RESEPSIYON", "YONETICI")
                         .requestMatchers(HttpMethod.PATCH, "/api/odalar/*/durum").hasAnyRole("RESEPSIYON", "YONETICI")
                         .requestMatchers("/api/personeller/**", "/api/raporlar/**", "/api/loglar/**").hasRole("YONETICI")
                         .requestMatchers(HttpMethod.POST, "/api/odalar/**", "/api/oda-tipleri/**", "/api/ek-hizmetler/**", "/api/sezon-fiyatlari/**").hasRole("YONETICI")
                         .requestMatchers(HttpMethod.PUT, "/api/odalar/**", "/api/oda-tipleri/**", "/api/ek-hizmetler/**").hasRole("YONETICI")
-                        .requestMatchers(HttpMethod.DELETE, "/api/odalar/**", "/api/oda-tipleri/**", "/api/ek-hizmetler/**", "/api/sezon-fiyatlari/**").hasRole("YONETICI")
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/odalar/**",
+                                "/api/oda-tipleri/**",
+                                "/api/ek-hizmetler/**",
+                                "/api/sezon-fiyatlari/**",
+                                "/api/degerlendirmeler/**"
+                        ).hasRole("YONETICI")
                         .requestMatchers("/api/misafirler/**", "/api/resepsiyon/**", "/api/konaklamalar/**", "/api/odemeler/**", "/api/temizlik/**").hasAnyRole("RESEPSIYON", "YONETICI")
                         .anyRequest().authenticated()
                 )

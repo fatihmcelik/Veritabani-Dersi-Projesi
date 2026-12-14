@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  LayoutDashboard,
+  LayoutGrid,
   CalendarCheck,
   KeyRound,
   Sparkles,
   Users,
-  BedDouble,
   CheckCircle2,
   XCircle,
   Plus,
@@ -21,6 +20,9 @@ import {
   Pencil,
   FileText,
   CalendarPlus,
+  Mail,
+  Send,
+  Printer,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
@@ -28,36 +30,77 @@ import { useAuth } from '../context/AuthContext';
 import Pagination from '../components/Pagination';
 
 const ODA_DURUM_STIL = {
-  bos: { badge: 'bg-emerald-100 text-emerald-800 border-emerald-200', border: 'border-emerald-200', label: 'Boş' },
-  dolu: { badge: 'bg-rose-100 text-rose-800 border-rose-200', border: 'border-rose-200', label: 'Dolu' },
-  temizlikte: { badge: 'bg-amber-100 text-amber-800 border-amber-200', border: 'border-amber-200', label: 'Temizlikte' },
-  bakimda: { badge: 'bg-slate-200 text-slate-700 border-slate-300', border: 'border-slate-300', label: 'Bakımda' },
+  bos: {
+    pill: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    card: 'border-emerald-200/80 bg-white',
+    dot: 'bg-emerald-500',
+    label: 'Müsait',
+  },
+  dolu: {
+    pill: 'bg-rose-100 text-rose-800 border-rose-200',
+    card: 'border-rose-200/80 bg-rose-50/25',
+    dot: 'bg-rose-500',
+    label: 'Dolu',
+  },
+  temizlikte: {
+    pill: 'bg-amber-100 text-amber-800 border-amber-200',
+    card: 'border-amber-200/80 bg-amber-50/25',
+    dot: 'bg-amber-500',
+    label: 'Temizlikte',
+  },
+  bakimda: {
+    pill: 'bg-stone text-pine border-hairline',
+    card: 'border-hairline bg-stone/40',
+    dot: 'bg-sage',
+    label: 'Bakımda',
+  },
 };
 
 const REZ_DURUM_STIL = {
   beklemede: 'bg-amber-100 text-amber-800 border-amber-200',
   onayli: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   iptal: 'bg-rose-100 text-rose-800 border-rose-200',
-  tamamlandi: 'bg-slate-100 text-slate-700 border-slate-200',
+  tamamlandi: 'bg-stone text-pine border-hairline',
 };
 
 const MENU_ITEMS = [
-  { id: 'genel', label: 'Genel Bakış & Odalar', icon: LayoutDashboard },
-  { id: 'rezervasyonlar', label: 'Rezervasyonlar & Check-in', icon: CalendarCheck },
+  { id: 'genel', label: 'Kat Planı & Günlük Akış', icon: LayoutGrid },
+  { id: 'rezervasyonlar', label: 'Rezervasyonlar', icon: CalendarCheck },
   { id: 'konaklamalar', label: 'Aktif Konaklamalar', icon: KeyRound },
-  { id: 'temizlik', label: 'Temizlik Takibi', icon: Sparkles },
-  { id: 'misafirler', label: 'Misafirler', icon: Users },
+  { id: 'temizlik', label: 'Kat Hizmetleri', icon: Sparkles },
+  { id: 'misafirler', label: 'Misafir Rehberi', icon: Users },
 ];
 
 const PAGE_SIZE = 15;
 const formatDate = (date) => date.toISOString().split('T')[0];
+
+const formatCardNumber = (val) =>
+  val
+    .replace(/\D/g, '')
+    .slice(0, 16)
+    .replace(/(.{4})/g, '$1 ')
+    .trim();
+
+const getCardBrand = (num) => {
+  const digits = num.replace(/\D/g, '');
+  if (digits.startsWith('4')) return 'VISA';
+  if (digits.startsWith('5') || digits.startsWith('2')) return 'MASTERCARD';
+  if (digits.startsWith('9')) return 'TROY';
+  return 'KREDİ KARTI';
+};
+
+const escHtml = (val) =>
+  String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 
 export default function ResepsiyonPanelPage() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('genel');
   const [loading, setLoading] = useState(true);
 
-  // Ana Veriler
+  // Veriler
   const [odalar, setOdalar] = useState([]);
   const [bugunListe, setBugunListe] = useState([]);
   const [odaTemizlikView, setOdaTemizlikView] = useState([]);
@@ -68,14 +111,15 @@ export default function ResepsiyonPanelPage() {
   const [katGorevlileri, setKatGorevlileri] = useState([]);
   const [misafirler, setMisafirler] = useState([]);
 
-  // Filtreler ve Sayfalama
+  // Filtreler & Sayfalama
+  const [odaDurumFiltre, setOdaDurumFiltre] = useState('hepsi');
   const [rezFiltre, setRezFiltre] = useState('hepsi');
   const [rezArama, setRezArama] = useState('');
   const [rezPage, setRezPage] = useState(1);
   const [misafirArama, setMisafirArama] = useState('');
   const [misafirPage, setMisafirPage] = useState(1);
 
-  // Resepsiyon İçi Yeni Rezervasyon Modalı
+  // Hızlı Rezervasyon Modalı
   const todayStr = formatDate(new Date());
   const nextDay = new Date();
   nextDay.setDate(nextDay.getDate() + 2);
@@ -95,7 +139,7 @@ export default function ResepsiyonPanelPage() {
   const [seciliEkHizmetId, setSeciliEkHizmetId] = useState('');
   const [ekHizmetAdet, setEkHizmetAdet] = useState(1);
 
-  // Folio (Harcama & Ödeme Detayı) Modal
+  // Folio Modal
   const [folioKonaklama, setFolioKonaklama] = useState(null);
   const [folioHizmetler, setFolioHizmetler] = useState([]);
   const [folioOdemeler, setFolioOdemeler] = useState([]);
@@ -117,11 +161,11 @@ export default function ResepsiyonPanelPage() {
   });
   const [checkOutSubmitting, setCheckOutSubmitting] = useState(false);
 
-  // Yeni Temizlik Görevi Formu
+  // Temizlik Formu
   const [temizlikOdaId, setTemizlikOdaId] = useState('');
   const [temizlikPersonelId, setTemizlikPersonelId] = useState('');
 
-  // Misafir Ekle / Düzenle Modal
+  // Misafir Ekle/Düzenle Modal
   const [misafirModalOpen, setMisafirModalOpen] = useState(false);
   const [duzenlenenMisafirId, setDuzenlenenMisafirId] = useState(null);
   const [misafirForm, setMisafirForm] = useState({
@@ -132,6 +176,11 @@ export default function ResepsiyonPanelPage() {
     eposta: '',
     dogumTarihi: '',
   });
+
+  // Misafire E-posta Gönder Modal
+  const [mailMisafir, setMailMisafir] = useState(null);
+  const [mailForm, setMailForm] = useState({ konu: '', mesaj: '' });
+  const [mailSending, setMailSending] = useState(false);
 
   const loadAll = async () => {
     setLoading(true);
@@ -168,7 +217,7 @@ export default function ResepsiyonPanelPage() {
       setKatGorevlileri(gorevliRes.data || []);
       setMisafirler(misafirRes.data || []);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Resepsiyon verileri yüklenemedi.');
+      toast.error(err.response?.data?.message || 'Operasyon verileri yüklenemedi.');
     } finally {
       setLoading(false);
     }
@@ -178,7 +227,23 @@ export default function ResepsiyonPanelPage() {
     loadAll();
   }, []);
 
-  // --- AKSİYONLAR ---
+  const katGruplari = useMemo(() => {
+    const filtrelenmis = odalar.filter(
+      (o) => odaDurumFiltre === 'hepsi' || o.durum === odaDurumFiltre
+    );
+    const map = {};
+    filtrelenmis.forEach((o) => {
+      const k = o.kat ?? 1;
+      if (!map[k]) map[k] = [];
+      map[k].push(o);
+    });
+    return Object.keys(map)
+      .sort((a, b) => Number(a) - Number(b))
+      .map((kat) => ({
+        kat,
+        odalar: map[kat].sort((a, b) => Number(a.odaNumarasi) - Number(b.odaNumarasi)),
+      }));
+  }, [odalar, odaDurumFiltre]);
 
   const handleOdaDurumDegistir = async (odaId, yeniDurum) => {
     try {
@@ -193,7 +258,7 @@ export default function ResepsiyonPanelPage() {
   const handleRezDurumGuncelle = async (id, durum) => {
     try {
       await api.patch(`/rezervasyonlar/${id}/durum`, null, { params: { durum } });
-      toast.success(`Rezervasyon #${id} → ${durum}`);
+      toast.success(`Rezervasyon #${id} güncellendi.`);
       loadAll();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Rezervasyon durumu güncellenemedi.');
@@ -203,7 +268,7 @@ export default function ResepsiyonPanelPage() {
   const handleCheckIn = async (rezervasyonId) => {
     try {
       await api.post('/konaklamalar/check-in', { rezervasyonId });
-      toast.success(`Rezervasyon #${rezervasyonId} için Check-in tamamlandı.`);
+      toast.success(`Rezervasyon #${rezervasyonId} için giriş (Check-in) tamamlandı.`);
       loadAll();
       setActiveTab('konaklamalar');
     } catch (err) {
@@ -211,7 +276,6 @@ export default function ResepsiyonPanelPage() {
     }
   };
 
-  // Resepsiyon İçi Rezervasyon Modalı Müsait Oda Sorgusu
   const fetchModalMusaitOdalar = async (giris, cikis) => {
     if (!giris || !cikis || cikis <= giris) {
       setModalMusaitOdalar([]);
@@ -243,7 +307,7 @@ export default function ResepsiyonPanelPage() {
         cikisTarihi: yeniRezForm.cikisTarihi,
         kisiSayisi: Number(yeniRezForm.kisiSayisi),
       });
-      toast.success(`Rezervasyon #${data.id} onaylı olarak oluşturuldu.`);
+      toast.success(`Rezervasyon #${data.id} oluşturuldu.`);
       setYeniRezModalOpen(false);
       setYeniRezForm((prev) => ({ ...prev, misafirId: '', odaId: '', kisiSayisi: 1 }));
       loadAll();
@@ -255,7 +319,7 @@ export default function ResepsiyonPanelPage() {
   const handleEkHizmetSubmit = async (e) => {
     e.preventDefault();
     if (!seciliEkHizmetId) {
-      toast.error('Lütfen bir ek hizmet seçin.');
+      toast.error('Lütfen bir hizmet seçin.');
       return;
     }
     try {
@@ -263,7 +327,7 @@ export default function ResepsiyonPanelPage() {
         ekHizmetId: Number(seciliEkHizmetId),
         adet: Number(ekHizmetAdet),
       });
-      toast.success('Ek hizmet konaklamaya işlendi.');
+      toast.success('Ek hizmet konaklamaya eklendi.');
       setEkHizmetModalKonaklama(null);
       setSeciliEkHizmetId('');
       setEkHizmetAdet(1);
@@ -285,10 +349,149 @@ export default function ResepsiyonPanelPage() {
       setFolioOdemeler(odemeRes.data || []);
       setFolioTutar(Array.isArray(tutarRes.data) ? tutarRes.data[0] : tutarRes.data);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Folio detayları alınamadı.');
+      toast.error(err.response?.data?.message || 'Harcama özeti alınamadı.');
     } finally {
       setFolioLoading(false);
     }
+  };
+
+  const handlePrintFolio = () => {
+    if (!folioKonaklama) return;
+    const win = window.open('', '_blank', 'width=820,height=920');
+    if (!win) {
+      toast.error('Yazdırma penceresi tarayıcı tarafından engellendi.');
+      return;
+    }
+
+    const misafir = folioKonaklama.rezervasyon?.misafir;
+    const oda = folioKonaklama.rezervasyon?.oda;
+    const hizmetRows = folioHizmetler.length
+      ? folioHizmetler
+          .map(
+            (fh) => `
+            <tr>
+              <td>${escHtml(fh.ekHizmet?.hizmetAdi)}</td>
+              <td style="text-align:center;">${escHtml(fh.adet)}</td>
+              <td style="text-align:right;">${Number(fh.ekHizmet?.birimFiyat || 0).toLocaleString('tr-TR')} ₺</td>
+              <td style="text-align:right;font-weight:600;">${(
+                Number(fh.ekHizmet?.birimFiyat || 0) * Number(fh.adet || 1)
+              ).toLocaleString('tr-TR')} ₺</td>
+            </tr>`
+          )
+          .join('')
+      : `<tr><td colspan="4" style="text-align:center;color:#62746D;">Ek hizmet kaydı bulunmuyor.</td></tr>`;
+
+    const odemeRows = folioOdemeler.length
+      ? folioOdemeler
+          .map(
+            (od) => `
+            <tr>
+              <td>Makbuz #${escHtml(od.id)}</td>
+              <td style="text-transform:uppercase;">${escHtml(od.odemeTuru)}</td>
+              <td style="text-align:right;font-weight:600;color:#047857;">${Number(od.tutar || 0).toLocaleString('tr-TR')} ₺</td>
+            </tr>`
+          )
+          .join('')
+      : `<tr><td colspan="3" style="text-align:center;color:#62746D;">Henüz tahsilat yapılmamış.</td></tr>`;
+
+    win.document.write(`<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>FMÇ Suites — Konaklama Faturası #${escHtml(folioKonaklama.id)}</title>
+  <style>
+    body { font-family: 'Segoe UI', system-ui, sans-serif; color: #11241E; margin: 36px; background: #fff; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #11241E; padding-bottom: 18px; margin-bottom: 24px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo { background: #11241E; color: #FAF8F4; font-weight: 700; padding: 10px 14px; border-radius: 10px; font-size: 16px; }
+    .title { font-size: 22px; font-weight: 700; margin: 0; }
+    .sub { font-size: 11px; color: #62746D; letter-spacing: 0.14em; text-transform: uppercase; }
+    .meta { text-align: right; font-size: 12px; color: #62746D; line-height: 1.6; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+    .box { background: #FAF8F4; border: 1px solid #E6DFD3; border-radius: 12px; padding: 14px 16px; font-size: 13px; line-height: 1.6; }
+    .box h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #D4653E; }
+    h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: #62746D; margin: 22px 0 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #E6DFD3; text-align: left; }
+    th { background: #FAF8F4; font-size: 11px; text-transform: uppercase; color: #62746D; }
+    .totals { margin-top: 24px; margin-left: auto; width: 320px; background: #FAF8F4; border: 1px solid #E6DFD3; border-radius: 12px; padding: 16px; font-size: 13px; }
+    .totals .row { display: flex; justify-content: space-between; margin-bottom: 8px; }
+    .totals .grand { border-top: 2px solid #11241E; padding-top: 10px; margin-top: 10px; font-size: 16px; font-weight: 700; }
+    .footer { margin-top: 36px; text-align: center; font-size: 11px; color: #62746D; border-top: 1px solid #E6DFD3; padding-top: 14px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="logo">FMÇ</div>
+      <div>
+        <p class="title">FMÇ Suites</p>
+        <span class="sub">Boutique Hotel • Trabzon</span>
+      </div>
+    </div>
+    <div class="meta">
+      <div><strong>KONAKLAMA FOLİO / FATURA ÖZETİ</strong></div>
+      <div>Belge No: #FL-${escHtml(folioKonaklama.id)}</div>
+      <div>Düzenlenme: ${new Date().toLocaleString('tr-TR')}</div>
+    </div>
+  </div>
+
+  <div class="info-grid">
+    <div class="box">
+      <h4>Misafir Bilgileri</h4>
+      <div><strong>${escHtml(misafir?.ad)} ${escHtml(misafir?.soyad)}</strong></div>
+      <div>TC / Pasaport: ${escHtml(misafir?.tcPasaport || '-')}</div>
+      <div>Telefon: ${escHtml(misafir?.telefon || '-')}</div>
+      <div>E-Posta: ${escHtml(misafir?.eposta || misafir?.ePosta || '-')}</div>
+    </div>
+    <div class="box">
+      <h4>Konaklama Detayı</h4>
+      <div><strong>Oda ${escHtml(oda?.odaNumarasi)} — ${escHtml(oda?.odaTipi?.tipAdi)}</strong></div>
+      <div>Giriş Tarihi: ${escHtml(folioKonaklama.rezervasyon?.girisTarihi || '-')}</div>
+      <div>Planlanan Çıkış: ${escHtml(folioKonaklama.rezervasyon?.cikisTarihi || '-')}</div>
+      <div>Süre: ${escHtml(folioTutar?.gece_sayisi ?? '-')} Gece</div>
+    </div>
+  </div>
+
+  <h3>Ek Hizmet Harcamaları</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Hizmet</th>
+        <th style="text-align:center;">Adet</th>
+        <th style="text-align:right;">Birim Fiyat</th>
+        <th style="text-align:right;">Toplam</th>
+      </tr>
+    </thead>
+    <tbody>${hizmetRows}</tbody>
+  </table>
+
+  <h3>Tahsilatlar</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Makbuz</th>
+        <th>Ödeme Yöntemi</th>
+        <th style="text-align:right;">Tutar</th>
+      </tr>
+    </thead>
+    <tbody>${odemeRows}</tbody>
+  </table>
+
+  <div class="totals">
+    <div class="row"><span>Oda Konaklama Bedeli:</span><strong>${Number(folioTutar?.oda_tutari || 0).toLocaleString('tr-TR')} ₺</strong></div>
+    <div class="row"><span>Ek Hizmetler Toplamı:</span><strong>${Number(folioTutar?.ek_hizmet_tutari || 0).toLocaleString('tr-TR')} ₺</strong></div>
+    <div class="row"><span>Ödenen Tutar:</span><strong style="color:#047857;">-${Number(folioTutar?.odenen_tutar || 0).toLocaleString('tr-TR')} ₺</strong></div>
+    <div class="row grand"><span>Kalan Bakiye:</span><span>${Number(folioTutar?.kalan_tutar || 0).toLocaleString('tr-TR')} ₺</span></div>
+  </div>
+
+  <div class="footer">
+    FMÇ Suites • Sahil Yolu Cad. No: 42, Trabzon • +90 (462) 555 04 61 • rezervasyon@fmcsuites.com
+  </div>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`);
+    win.document.close();
   };
 
   const openCheckOutModal = async (konaklama) => {
@@ -299,8 +502,7 @@ export default function ResepsiyonPanelPage() {
     setTutarLoading(true);
     try {
       const { data } = await api.get(`/konaklamalar/${konaklama.id}/tutar`);
-      const detay = Array.isArray(data) ? data[0] : data;
-      setTutarDetay(detay);
+      setTutarDetay(Array.isArray(data) ? data[0] : data);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Fatura tutarı hesaplanamadı.');
     } finally {
@@ -317,18 +519,21 @@ export default function ResepsiyonPanelPage() {
         hataSimulasyonu: user?.rol === 'yonetici' ? hataSimulasyonu : false,
       };
       if (odemeTuru === 'kart') {
-        payload.kartBilgisi = kartBilgisi;
+        payload.kartBilgisi = {
+          ...kartBilgisi,
+          kartNumarasi: kartBilgisi.kartNumarasi.replace(/\s+/g, ''),
+        };
       }
 
       const { data } = await api.post(`/konaklamalar/${checkOutKonaklama.id}/check-out`, payload);
       toast.success(
-        `Check-out tamamlandı! Tahsil edilen: ${Number(data.odenenTutar || 0).toLocaleString('tr-TR')} ₺`
+        `Çıkış tamamlandı! Tahsil edilen: ${Number(data.odenenTutar || 0).toLocaleString('tr-TR')} ₺`
       );
       setCheckOutKonaklama(null);
       setKartBilgisi({ kartSahibi: '', kartNumarasi: '', sonKullanmaAy: '', sonKullanmaYil: '', cvc: '' });
       loadAll();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Check-out / ödeme işlemi başarısız (ROLLBACK).');
+      toast.error(err.response?.data?.message || 'Çıkış / ödeme işlemi geri alındı.');
     } finally {
       setCheckOutSubmitting(false);
     }
@@ -357,7 +562,7 @@ export default function ResepsiyonPanelPage() {
   const handleTemizlikTamamla = async (id) => {
     try {
       await api.patch(`/temizlik/${id}/tamamla`);
-      toast.success('Temizlik tamamlandı, oda boş durumuna alındı.');
+      toast.success('Temizlik tamamlandı, oda müsait durumuna alındı.');
       loadAll();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Temizlik tamamlanamadı.');
@@ -400,7 +605,21 @@ export default function ResepsiyonPanelPage() {
     }
   };
 
-  // Hesaplamalar & Filtreler
+  const handleSendMail = async (e) => {
+    e.preventDefault();
+    setMailSending(true);
+    try {
+      await api.post(`/misafirler/${mailMisafir.id}/mail`, mailForm);
+      toast.success(`${mailMisafir.ad} ${mailMisafir.soyad} adresine e-posta gönderildi.`);
+      setMailMisafir(null);
+      setMailForm({ konu: '', mesaj: '' });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'E-posta gönderilemedi.');
+    } finally {
+      setMailSending(false);
+    }
+  };
+
   const odaSayac = {
     bos: odalar.filter((o) => o.durum === 'bos').length,
     dolu: odalar.filter((o) => o.durum === 'dolu').length,
@@ -441,14 +660,14 @@ export default function ResepsiyonPanelPage() {
   );
 
   return (
-    <div className="min-h-[calc(100vh-4.5rem)] bg-ivory flex flex-col lg:flex-row">
-      {/* SOL MENÜ */}
-      <aside className="lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-cream p-4 lg:p-5 shrink-0">
-        <div className="mb-5 px-2 hidden lg:block">
-          <span className="text-[11px] uppercase tracking-[0.2em] text-gold-dark font-semibold">
-            Operasyon Merkezi
+    <div className="min-h-[calc(100vh-5rem)] bg-linen flex flex-col lg:flex-row">
+      {/* SOL NAVİGASYON */}
+      <aside className="lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-hairline p-4 lg:p-6 shrink-0">
+        <div className="mb-6 hidden lg:block">
+          <span className="text-[11px] font-semibold uppercase tracking-widest text-terracotta">
+            FMÇ Suites
           </span>
-          <h2 className="text-xl text-navy font-semibold mt-0.5">Resepsiyon</h2>
+          <h2 className="text-xl text-pine font-semibold mt-0.5">Resepsiyon Masası</h2>
         </div>
 
         <nav className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
@@ -459,104 +678,175 @@ export default function ResepsiyonPanelPage() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-full lg:rounded-2xl text-sm font-medium whitespace-nowrap transition-all cursor-pointer ${
                   active
-                    ? 'bg-navy text-ivory shadow-sm'
-                    : 'text-navy/75 hover:bg-cream/60 hover:text-navy'
+                    ? 'bg-pine text-linen shadow-xs'
+                    : 'text-pine/75 hover:bg-linen hover:text-pine'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${active ? 'text-gold' : 'text-navy/50'}`} />
+                <Icon className={`w-4 h-4 ${active ? 'text-terracotta' : 'text-sage'}`} />
                 {item.label}
               </button>
             );
           })}
         </nav>
 
-        <button
-          onClick={openYeniRezModal}
-          className="hidden lg:flex mt-5 w-full items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-gold text-navy text-xs font-semibold hover:bg-gold-dark hover:text-white transition-colors cursor-pointer"
-        >
-          <CalendarPlus className="w-4 h-4" />
-          Hızlı Rezervasyon Aç
-        </button>
+        <div className="hidden lg:block mt-6 pt-6 border-t border-hairline space-y-2.5">
+          <button
+            onClick={openYeniRezModal}
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-terracotta text-linen text-xs font-semibold hover:bg-terracotta-dark transition-colors cursor-pointer shadow-xs"
+          >
+            <CalendarPlus className="w-4 h-4" />
+            Hızlı Rezervasyon Aç
+          </button>
 
-        <button
-          onClick={loadAll}
-          disabled={loading}
-          className="hidden lg:flex mt-2.5 w-full items-center justify-center gap-2 px-3 py-2 rounded-xl border border-cream text-xs font-medium text-navy/70 hover:bg-ivory cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Verileri Yenile
-        </button>
+          <button
+            onClick={loadAll}
+            disabled={loading}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-hairline text-xs font-medium text-sage hover:text-pine hover:bg-linen cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Ekranı Yenile
+          </button>
+        </div>
       </aside>
 
       {/* ANA İÇERİK */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+      <main className="flex-1 p-4 sm:p-6 lg:p-9 max-w-7xl w-full mx-auto">
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-28 rounded-2xl bg-cream/70 animate-pulse" />
+              <div key={i} className="h-28 rounded-3xl bg-stone animate-pulse" />
             ))}
           </div>
         ) : (
           <>
-            {/* 1. SEKME: GENEL BAKIŞ & ODALAR */}
+            {/* 1. KAT PLANI & GÜNLÜK AKIŞ */}
             {activeTab === 'genel' && (
               <div className="space-y-8">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h1 className="text-2xl sm:text-3xl text-navy font-semibold">
-                      Günlük Resepsiyon Özeti
+                    <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
+                      Kat Planı & Günlük Hareketler
                     </h1>
-                    <p className="text-sm text-navy/60 mt-0.5">
-                      Oda durumları, bugünkü giriş/çıkış hareketleri ve aktif konaklamalar
+                    <p className="text-sm text-sage mt-0.5">
+                      Oda doluluklarını kat bazında izleyin ve bugünkü giriş-çıkışları yönetin
                     </p>
                   </div>
                   <button
                     onClick={openYeniRezModal}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-navy text-ivory text-sm font-medium hover:bg-navy-light cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer"
                   >
-                    <CalendarPlus className="w-4 h-4 text-gold" />
+                    <CalendarPlus className="w-4 h-4" />
                     Yeni Rezervasyon
                   </button>
                 </div>
 
-                {/* KPI Kartları */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-white rounded-2xl border border-cream p-5 shadow-sm">
-                    <span className="text-xs font-semibold uppercase text-emerald-700">Boş Odalar</span>
-                    <p className="text-3xl font-bold text-navy mt-1">{odaSayac.bos}</p>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-cream p-5 shadow-sm">
-                    <span className="text-xs font-semibold uppercase text-rose-700">Dolu Odalar</span>
-                    <p className="text-3xl font-bold text-navy mt-1">{odaSayac.dolu}</p>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-cream p-5 shadow-sm">
-                    <span className="text-xs font-semibold uppercase text-amber-700">Temizlikte</span>
-                    <p className="text-3xl font-bold text-navy mt-1">{odaSayac.temizlikte}</p>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-cream p-5 shadow-sm">
-                    <span className="text-xs font-semibold uppercase text-slate-600">Bakımda</span>
-                    <p className="text-3xl font-bold text-navy mt-1">{odaSayac.bakimda}</p>
-                  </div>
+                {/* Etkileşimli Durum Filtre Kartları */}
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                  {[
+                    { key: 'hepsi', label: 'Tüm Odalar', count: odalar.length, accent: 'text-pine' },
+                    { key: 'bos', label: 'Müsait', count: odaSayac.bos, accent: 'text-emerald-700' },
+                    { key: 'dolu', label: 'Dolu', count: odaSayac.dolu, accent: 'text-rose-700' },
+                    { key: 'temizlikte', label: 'Temizlikte', count: odaSayac.temizlikte, accent: 'text-amber-700' },
+                    { key: 'bakimda', label: 'Bakımda', count: odaSayac.bakimda, accent: 'text-sage' },
+                  ].map((item) => {
+                    const selected = odaDurumFiltre === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => setOdaDurumFiltre(item.key)}
+                        className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-pine text-linen border-pine shadow-md'
+                            : 'bg-white border-hairline hover:border-terracotta'
+                        }`}
+                      >
+                        <span
+                          className={`text-xs font-semibold uppercase ${
+                            selected ? 'text-linen/75' : item.accent
+                          }`}
+                        >
+                          {item.label}
+                        </span>
+                        <p className="font-serif text-3xl font-bold mt-1">{item.count}</p>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {/* Bugünkü Giriş/Çıkışlar (MySQL View 1) */}
-                <section className="bg-white rounded-2xl border border-cream shadow-sm overflow-hidden">
-                  <div className="px-6 py-4 border-b border-cream flex items-center justify-between">
-                    <h2 className="text-lg font-semibold text-navy">
-                      Bugünkü Giriş & Çıkışlar ({bugunListe.length})
+                {/* Kat Bazlı Oda Rafı (Room Rack) */}
+                <section className="space-y-5">
+                  {katGruplari.map((grup) => (
+                    <div
+                      key={grup.kat}
+                      className="bg-white rounded-3xl border border-hairline p-5 sm:p-6 shadow-xs space-y-4"
+                    >
+                      <div className="flex items-center justify-between border-b border-hairline/70 pb-3">
+                        <h2 className="text-lg font-semibold text-pine">{grup.kat}. Kat Odaları</h2>
+                        <span className="text-xs text-sage">{grup.odalar.length} oda</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                        {grup.odalar.map((oda) => {
+                          const stil = ODA_DURUM_STIL[oda.durum] || ODA_DURUM_STIL.bos;
+                          return (
+                            <div
+                              key={oda.id}
+                              className={`rounded-2xl border ${stil.card} p-4 flex flex-col justify-between gap-3 transition-shadow hover:shadow-sm`}
+                            >
+                              <div className="flex items-start justify-between">
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`w-2.5 h-2.5 rounded-full ${stil.dot}`} />
+                                    <span className="font-bold text-pine text-base">
+                                      Oda {oda.odaNumarasi}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-sage mt-0.5">{oda.odaTipi?.tipAdi}</p>
+                                </div>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${stil.pill}`}
+                                >
+                                  {stil.label}
+                                </span>
+                              </div>
+
+                              <select
+                                value={oda.durum}
+                                onChange={(e) => handleOdaDurumDegistir(oda.id, e.target.value)}
+                                className="w-full text-xs px-3 py-2 rounded-xl border border-hairline bg-white/90 focus:outline-none focus:border-terracotta cursor-pointer"
+                              >
+                                <option value="bos">Müsait Yap</option>
+                                <option value="dolu">Dolu İşaretle</option>
+                                <option value="temizlikte">Temizliğe Al</option>
+                                <option value="bakimda">Bakıma Al</option>
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </section>
+
+                {/* Bugünkü Giriş & Çıkış Listesi */}
+                <section className="bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
+                  <div className="px-6 py-4 border-b border-hairline flex items-center justify-between">
+                    <h2 className="text-lg font-semibold text-pine">
+                      Bugünkü Giriş & Çıkış Planı ({bugunListe.length})
                     </h2>
-                    <span className="text-xs text-navy/50">vw_bugunku_giris_cikislar</span>
+                    <span className="text-xs text-sage">{todayStr}</span>
                   </div>
                   {bugunListe.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-navy/60">
+                    <div className="p-8 text-center text-sm text-sage">
                       Bugün için planlanmış giriş veya çıkış kaydı bulunmuyor.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm text-left">
-                        <thead className="bg-ivory text-navy/70 text-xs uppercase border-b border-cream">
+                        <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline">
                           <tr>
                             {Object.keys(bugunListe[0]).map((col) => (
                               <th key={col} className="px-4 py-3 whitespace-nowrap">
@@ -565,9 +855,9 @@ export default function ResepsiyonPanelPage() {
                             ))}
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-cream">
+                        <tbody className="divide-y divide-hairline">
                           {bugunListe.map((row, idx) => (
-                            <tr key={idx} className="hover:bg-ivory/40">
+                            <tr key={idx} className="hover:bg-linen/50">
                               {Object.values(row).map((val, cIdx) => (
                                 <td key={cIdx} className="px-4 py-3 whitespace-nowrap">
                                   {val !== null && val !== undefined ? String(val) : '-'}
@@ -580,75 +870,29 @@ export default function ResepsiyonPanelPage() {
                     </div>
                   )}
                 </section>
-
-                {/* Oda Durum Matrisi */}
-                <section>
-                  <h2 className="text-xl font-semibold text-navy mb-4">
-                    Tüm Odalar ({odalar.length})
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-                    {odalar.map((oda) => {
-                      const stil = ODA_DURUM_STIL[oda.durum] || ODA_DURUM_STIL.bos;
-                      return (
-                        <div
-                          key={oda.id}
-                          className={`bg-white rounded-2xl border ${stil.border} p-4 shadow-sm flex flex-col justify-between gap-3`}
-                        >
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                <BedDouble className="w-4 h-4 text-gold-dark" />
-                                <span className="font-bold text-navy">Oda {oda.odaNumarasi}</span>
-                              </div>
-                              <p className="text-xs text-navy/60 mt-0.5">
-                                {oda.odaTipi?.tipAdi} • {oda.kat}. Kat
-                              </p>
-                            </div>
-                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${stil.badge}`}>
-                              {stil.label}
-                            </span>
-                          </div>
-
-                          <div className="pt-2 border-t border-cream">
-                            <select
-                              value={oda.durum}
-                              onChange={(e) => handleOdaDurumDegistir(oda.id, e.target.value)}
-                              className="w-full text-xs px-2.5 py-1.5 rounded-lg border border-navy/15 bg-ivory/60 focus:outline-none focus:border-gold cursor-pointer"
-                            >
-                              <option value="bos">Durum: Boş</option>
-                              <option value="dolu">Durum: Dolu</option>
-                              <option value="temizlikte">Durum: Temizlikte</option>
-                              <option value="bakimda">Durum: Bakımda</option>
-                            </select>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
               </div>
             )}
 
-            {/* 2. SEKME: REZERVASYONLAR & CHECK-IN */}
+            {/* 2. REZERVASYONLAR & CHECK-IN */}
             {activeTab === 'rezervasyonlar' && (
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <h1 className="text-2xl sm:text-3xl text-navy font-semibold">
+                  <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
                     Rezervasyonlar ({filtrelenmisRezervasyonlar.length})
                   </h1>
 
                   <div className="flex flex-wrap gap-2">
                     <div className="relative">
-                      <Search className="w-4 h-4 text-navy/40 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search className="w-4 h-4 text-sage absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
-                        placeholder="Misafir, oda veya #ID ara..."
+                        placeholder="Misafir, oda veya #ID..."
                         value={rezArama}
                         onChange={(e) => {
                           setRezArama(e.target.value);
                           setRezPage(1);
                         }}
-                        className="pl-9 pr-3 py-2 rounded-xl border border-navy/15 bg-white text-sm focus:outline-none focus:border-gold"
+                        className="pl-10 pr-4 py-2 rounded-full border border-hairline bg-white text-sm focus:outline-none focus:border-terracotta"
                       />
                     </div>
                     <select
@@ -657,28 +901,28 @@ export default function ResepsiyonPanelPage() {
                         setRezFiltre(e.target.value);
                         setRezPage(1);
                       }}
-                      className="px-3 py-2 rounded-xl border border-navy/15 bg-white text-sm focus:outline-none focus:border-gold"
+                      className="px-4 py-2 rounded-full border border-hairline bg-white text-sm focus:outline-none focus:border-terracotta"
                     >
                       <option value="hepsi">Tüm Durumlar</option>
-                      <option value="beklemede">Beklemede</option>
+                      <option value="beklemede">Onay Bekleyen</option>
                       <option value="onayli">Onaylı</option>
                       <option value="tamamlandi">Tamamlandı</option>
                       <option value="iptal">İptal</option>
                     </select>
                     <button
                       onClick={openYeniRezModal}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-navy text-ivory text-sm font-medium hover:bg-navy-light cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer"
                     >
-                      <Plus className="w-4 h-4 text-gold" />
+                      <Plus className="w-4 h-4" />
                       Yeni
                     </button>
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-cream shadow-sm overflow-hidden">
+                <div className="bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm text-left">
-                      <thead className="bg-ivory text-navy/70 text-xs uppercase border-b border-cream">
+                      <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline">
                         <tr>
                           <th className="px-4 py-3.5">#</th>
                           <th className="px-4 py-3.5">Misafir</th>
@@ -689,39 +933,39 @@ export default function ResepsiyonPanelPage() {
                           <th className="px-4 py-3.5 text-right">İşlemler</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-cream">
+                      <tbody className="divide-y divide-hairline">
                         {pagedRezervasyonlar.map((rez) => (
-                          <tr key={rez.id} className="hover:bg-ivory/40">
-                            <td className="px-4 py-3 font-medium">#{rez.id}</td>
-                            <td className="px-4 py-3">
-                              <div className="font-medium text-navy">
+                          <tr key={rez.id} className="hover:bg-linen/50">
+                            <td className="px-4 py-3.5 font-semibold text-pine">#{rez.id}</td>
+                            <td className="px-4 py-3.5">
+                              <div className="font-semibold text-pine">
                                 {rez.misafir?.ad} {rez.misafir?.soyad}
                               </div>
-                              <div className="text-xs text-navy/55">{rez.misafir?.telefon}</div>
+                              <div className="text-xs text-sage">{rez.misafir?.telefon}</div>
                             </td>
-                            <td className="px-4 py-3">
-                              Oda {rez.oda?.odaNumarasi}
-                              <span className="block text-xs text-navy/55">{rez.oda?.odaTipi?.tipAdi}</span>
+                            <td className="px-4 py-3.5">
+                              <span className="font-medium text-pine">Oda {rez.oda?.odaNumarasi}</span>
+                              <span className="block text-xs text-sage">{rez.oda?.odaTipi?.tipAdi}</span>
                             </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
+                            <td className="px-4 py-3.5 whitespace-nowrap text-sage">
                               {rez.girisTarihi} → {rez.cikisTarihi}
                             </td>
-                            <td className="px-4 py-3">{rez.kisiSayisi}</td>
-                            <td className="px-4 py-3">
+                            <td className="px-4 py-3.5">{rez.kisiSayisi}</td>
+                            <td className="px-4 py-3.5">
                               <span
-                                className={`px-2.5 py-0.5 rounded-full text-xs font-medium border capitalize ${
-                                  REZ_DURUM_STIL[rez.durum] || 'bg-slate-100'
+                                className={`px-3 py-0.5 rounded-full text-xs font-semibold border capitalize ${
+                                  REZ_DURUM_STIL[rez.durum] || 'bg-stone'
                                 }`}
                               >
                                 {rez.durum}
                               </span>
                             </td>
-                            <td className="px-4 py-3 text-right">
+                            <td className="px-4 py-3.5 text-right">
                               <div className="inline-flex items-center gap-1.5">
                                 {rez.durum === 'beklemede' && (
                                   <button
                                     onClick={() => handleRezDurumGuncelle(rez.id, 'onayli')}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                                   >
                                     <CheckCircle2 className="w-3.5 h-3.5" />
                                     Onayla
@@ -730,16 +974,16 @@ export default function ResepsiyonPanelPage() {
                                 {rez.durum === 'onayli' && (
                                   <button
                                     onClick={() => handleCheckIn(rez.id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-navy text-ivory text-xs font-medium hover:bg-navy-light cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-pine text-linen text-xs font-semibold hover:bg-terracotta transition-colors cursor-pointer"
                                   >
-                                    <LogIn className="w-3.5 h-3.5 text-gold" />
+                                    <LogIn className="w-3.5 h-3.5" />
                                     Check-in
                                   </button>
                                 )}
                                 {(rez.durum === 'beklemede' || rez.durum === 'onayli') && (
                                   <button
                                     onClick={() => handleRezDurumGuncelle(rez.id, 'iptal')}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-medium hover:bg-rose-50 cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-50 cursor-pointer"
                                   >
                                     <XCircle className="w-3.5 h-3.5" />
                                     İptal
@@ -762,15 +1006,15 @@ export default function ResepsiyonPanelPage() {
               </div>
             )}
 
-            {/* 3. SEKME: AKTİF KONAKLAMALAR, FOLIO, EK HİZMET & CHECK-OUT */}
+            {/* 3. AKTİF KONAKLAMALAR */}
             {activeTab === 'konaklamalar' && (
               <div className="space-y-5">
-                <h1 className="text-2xl sm:text-3xl text-navy font-semibold">
-                  Aktif Konaklamalar ({aktifKonaklamalar.length})
+                <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
+                  Oteldeki Aktif Misafirler ({aktifKonaklamalar.length})
                 </h1>
 
                 {aktifKonaklamalar.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-cream p-10 text-center text-navy/60">
+                  <div className="bg-white rounded-3xl border border-hairline p-12 text-center text-sage">
                     Şu an otelde aktif konaklama bulunmuyor. Onaylı bir rezervasyondan Check-in yapabilirsiniz.
                   </div>
                 ) : (
@@ -778,20 +1022,17 @@ export default function ResepsiyonPanelPage() {
                     {aktifKonaklamalar.map((k) => (
                       <div
                         key={k.id}
-                        className="bg-white rounded-2xl border border-cream p-5 shadow-sm flex flex-col justify-between gap-4"
+                        className="bg-white rounded-3xl border border-hairline p-6 shadow-xs flex flex-col justify-between gap-5"
                       >
                         <div className="flex items-start justify-between">
                           <div>
-                            <span className="text-xs font-semibold uppercase text-gold-dark">
-                              Konaklama #{k.id}
+                            <span className="text-xs font-semibold uppercase tracking-wider text-terracotta">
+                              Oda {k.rezervasyon?.oda?.odaNumarasi} • {k.rezervasyon?.oda?.odaTipi?.tipAdi}
                             </span>
-                            <h3 className="text-xl font-semibold text-navy mt-0.5">
+                            <h3 className="text-xl font-semibold text-pine mt-1">
                               {k.rezervasyon?.misafir?.ad} {k.rezervasyon?.misafir?.soyad}
                             </h3>
-                            <p className="text-sm text-navy/65 mt-1">
-                              Oda {k.rezervasyon?.oda?.odaNumarasi} ({k.rezervasyon?.oda?.odaTipi?.tipAdi})
-                            </p>
-                            <p className="text-xs text-navy/55 mt-1">
+                            <p className="text-xs text-sage mt-1.5">
                               Giriş:{' '}
                               {k.gercekGirisZamani
                                 ? new Date(k.gercekGirisZamani).toLocaleString('tr-TR')
@@ -799,31 +1040,31 @@ export default function ResepsiyonPanelPage() {
                               • Planlanan Çıkış: {k.rezervasyon?.cikisTarihi}
                             </p>
                           </div>
-                          <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-medium">
+                          <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
                             Konaklıyor
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 pt-3 border-t border-cream">
+                        <div className="grid grid-cols-3 gap-2 pt-4 border-t border-hairline/70">
                           <button
                             onClick={() => openFolioModal(k)}
-                            className="py-2 px-2.5 rounded-xl border border-cream bg-ivory text-navy text-xs font-semibold hover:bg-cream flex items-center justify-center gap-1 cursor-pointer"
+                            className="py-2.5 px-3 rounded-full border border-hairline bg-linen text-pine text-xs font-semibold hover:bg-stone flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <FileText className="w-3.5 h-3.5 text-gold-dark" />
-                            Folio
+                            <FileText className="w-3.5 h-3.5 text-terracotta" />
+                            Harcamalar
                           </button>
                           <button
                             onClick={() => setEkHizmetModalKonaklama(k)}
-                            className="py-2 px-2.5 rounded-xl border border-navy/20 text-navy text-xs font-semibold hover:bg-ivory flex items-center justify-center gap-1 cursor-pointer"
+                            className="py-2.5 px-3 rounded-full border border-pine/20 text-pine text-xs font-semibold hover:bg-linen flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <Plus className="w-3.5 h-3.5 text-gold-dark" />
-                            Ek Hizmet
+                            <Plus className="w-3.5 h-3.5 text-terracotta" />
+                            Hizmet Ekle
                           </button>
                           <button
                             onClick={() => openCheckOutModal(k)}
-                            className="py-2 px-2.5 rounded-xl bg-navy text-ivory text-xs font-semibold hover:bg-navy-light flex items-center justify-center gap-1 cursor-pointer"
+                            className="py-2.5 px-3 rounded-full bg-pine text-linen text-xs font-semibold hover:bg-terracotta transition-colors flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <LogOut className="w-3.5 h-3.5 text-gold" />
+                            <LogOut className="w-3.5 h-3.5" />
                             Check-out
                           </button>
                         </div>
@@ -834,46 +1075,41 @@ export default function ResepsiyonPanelPage() {
               </div>
             )}
 
-            {/* 4. SEKME: TEMİZLİK TAKİBİ + 2. MYSQL VIEW */}
+            {/* 4. KAT HİZMETLERİ & TEMİZLİK */}
             {activeTab === 'temizlik' && (
               <div className="space-y-6">
-                <h1 className="text-2xl sm:text-3xl text-navy font-semibold">
-                  Temizlik Görevleri ve Oda Temizlik Raporu
+                <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
+                  Kat Hizmetleri & Temizlik Takibi
                 </h1>
 
-                {/* Yeni Görev Atama */}
                 <form
                   onSubmit={handleTemizlikAta}
-                  className="bg-white rounded-2xl border border-cream p-5 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-4 items-end"
+                  className="bg-white rounded-3xl border border-hairline p-6 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-4 items-end"
                 >
                   <div>
-                    <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                      Oda Seçin
-                    </label>
+                    <label className="block text-xs font-medium text-sage mb-1.5">Oda Seçin</label>
                     <select
                       required
                       value={temizlikOdaId}
                       onChange={(e) => setTemizlikOdaId(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                      className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                     >
                       <option value="">Oda seçiniz...</option>
                       {odalar.map((o) => (
                         <option key={o.id} value={o.id}>
-                          Oda {o.odaNumarasi} ({o.durum})
+                          Oda {o.odaNumarasi} ({ODA_DURUM_STIL[o.durum]?.label || o.durum})
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                      Kat Görevlisi
-                    </label>
+                    <label className="block text-xs font-medium text-sage mb-1.5">Kat Görevlisi</label>
                     <select
                       required
                       value={temizlikPersonelId}
                       onChange={(e) => setTemizlikPersonelId(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                      className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                     >
                       <option value="">Görevli seçiniz...</option>
                       {katGorevlileri.map((p) => (
@@ -886,43 +1122,39 @@ export default function ResepsiyonPanelPage() {
 
                   <button
                     type="submit"
-                    className="py-2.5 px-4 rounded-xl bg-navy text-ivory text-sm font-medium hover:bg-navy-light cursor-pointer"
+                    className="py-2.5 px-5 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer"
                   >
                     Görev Ata
                   </button>
                 </form>
 
-                {/* Bekleyen Temizlikler */}
-                <div className="bg-white rounded-2xl border border-cream shadow-sm overflow-hidden">
-                  <div className="px-5 py-4 border-b border-cream font-semibold text-navy">
-                    Bekleyen Temizlikler ({bekleyenTemizlik.length})
+                <div className="bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
+                  <div className="px-6 py-4 border-b border-hairline font-semibold text-pine">
+                    Bekleyen Temizlik Görevleri ({bekleyenTemizlik.length})
                   </div>
                   {bekleyenTemizlik.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-navy/60">
+                    <div className="p-8 text-center text-sm text-sage">
                       Bekleyen temizlik görevi bulunmuyor.
                     </div>
                   ) : (
-                    <div className="divide-y divide-cream">
+                    <div className="divide-y divide-hairline">
                       {bekleyenTemizlik.map((t) => (
                         <div
                           key={t.id}
-                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                         >
                           <div>
-                            <span className="font-semibold text-navy">Oda {t.oda?.odaNumarasi}</span>{' '}
-                            <span className="text-xs text-navy/60">
+                            <span className="font-semibold text-pine">Oda {t.oda?.odaNumarasi}</span>{' '}
+                            <span className="text-xs text-sage">
                               • Görevli: {t.personel?.ad} {t.personel?.soyad}
                             </span>
-                            <p className="text-xs text-navy/50 mt-0.5">
-                              Kayıt #{t.id} • Durum: {t.durum}
-                            </p>
                           </div>
                           <button
                             onClick={() => handleTemizlikTamamla(t.id)}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                           >
                             <CheckCircle2 className="w-4 h-4" />
-                            Temizliği Tamamla (Odayı Boşalt)
+                            Temizliği Tamamla
                           </button>
                         </div>
                       ))}
@@ -930,20 +1162,18 @@ export default function ResepsiyonPanelPage() {
                   )}
                 </div>
 
-                {/* Oda Durum ve Son Temizlik Özeti (MySQL View 2) */}
-                <div className="bg-white rounded-2xl border border-cream shadow-sm overflow-hidden">
-                  <div className="px-5 py-4 border-b border-cream flex items-center justify-between">
-                    <span className="font-semibold text-navy">
+                <div className="bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
+                  <div className="px-6 py-4 border-b border-hairline flex items-center justify-between">
+                    <span className="font-semibold text-pine">
                       Oda Durum ve Son Temizlik Özeti ({odaTemizlikView.length})
                     </span>
-                    <span className="text-xs text-navy/50">vw_oda_durum_ve_son_temizlik</span>
                   </div>
                   {odaTemizlikView.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-navy/60">Kayıt bulunamadı.</div>
+                    <div className="p-8 text-center text-sm text-sage">Kayıt bulunamadı.</div>
                   ) : (
                     <div className="overflow-x-auto max-h-96 overflow-y-auto">
                       <table className="w-full text-xs text-left">
-                        <thead className="bg-ivory text-navy/70 uppercase border-b border-cream sticky top-0">
+                        <thead className="bg-linen text-sage uppercase border-b border-hairline sticky top-0">
                           <tr>
                             {Object.keys(odaTemizlikView[0]).map((col) => (
                               <th key={col} className="px-4 py-3 whitespace-nowrap">
@@ -952,9 +1182,9 @@ export default function ResepsiyonPanelPage() {
                             ))}
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-cream">
+                        <tbody className="divide-y divide-hairline">
                           {odaTemizlikView.map((row, idx) => (
-                            <tr key={idx} className="hover:bg-ivory/40">
+                            <tr key={idx} className="hover:bg-linen/50">
                               {Object.values(row).map((val, cIdx) => (
                                 <td key={cIdx} className="px-4 py-2.5 whitespace-nowrap">
                                   {val !== null && val !== undefined ? String(val) : '-'}
@@ -970,69 +1200,85 @@ export default function ResepsiyonPanelPage() {
               </div>
             )}
 
-            {/* 5. SEKME: MİSAFİRLER */}
+            {/* 5. MİSAFİR REHBERİ & E-POSTA GÖNDERİMİ */}
             {activeTab === 'misafirler' && (
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <h1 className="text-2xl sm:text-3xl text-navy font-semibold">
-                    Misafir Kayıtları ({filtrelenmisMisafirler.length})
+                  <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
+                    Misafir Rehberi ({filtrelenmisMisafirler.length})
                   </h1>
 
                   <div className="flex gap-2">
                     <div className="relative">
-                      <Search className="w-4 h-4 text-navy/40 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search className="w-4 h-4 text-sage absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
-                        placeholder="Ad, TC veya e-posta ara..."
+                        placeholder="Ad, TC veya e-posta..."
                         value={misafirArama}
                         onChange={(e) => {
                           setMisafirArama(e.target.value);
                           setMisafirPage(1);
                         }}
-                        className="pl-9 pr-3 py-2 rounded-xl border border-navy/15 bg-white text-sm focus:outline-none focus:border-gold"
+                        className="pl-10 pr-4 py-2 rounded-full border border-hairline bg-white text-sm focus:outline-none focus:border-terracotta"
                       />
                     </div>
                     <button
                       onClick={openYeniMisafirModal}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-navy text-ivory text-sm font-medium hover:bg-navy-light cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer"
                     >
-                      <Plus className="w-4 h-4 text-gold" />
+                      <Plus className="w-4 h-4" />
                       Yeni Misafir
                     </button>
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-cream shadow-sm overflow-hidden">
+                <div className="bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm text-left">
-                      <thead className="bg-ivory text-navy/70 text-xs uppercase border-b border-cream">
+                      <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline">
                         <tr>
                           <th className="px-4 py-3.5">ID</th>
                           <th className="px-4 py-3.5">Ad Soyad</th>
                           <th className="px-4 py-3.5">TC / Pasaport</th>
                           <th className="px-4 py-3.5">Telefon</th>
                           <th className="px-4 py-3.5">E-Posta</th>
-                          <th className="px-4 py-3.5 text-right">İşlem</th>
+                          <th className="px-4 py-3.5 text-right">İşlemler</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-cream">
+                      <tbody className="divide-y divide-hairline">
                         {pagedMisafirler.map((m) => (
-                          <tr key={m.id} className="hover:bg-ivory/40">
-                            <td className="px-4 py-3 font-medium">#{m.id}</td>
-                            <td className="px-4 py-3 font-medium text-navy">
+                          <tr key={m.id} className="hover:bg-linen/50">
+                            <td className="px-4 py-3.5 font-medium text-sage">#{m.id}</td>
+                            <td className="px-4 py-3.5 font-semibold text-pine">
                               {m.ad} {m.soyad}
                             </td>
-                            <td className="px-4 py-3">{m.tcPasaport}</td>
-                            <td className="px-4 py-3">{m.telefon}</td>
-                            <td className="px-4 py-3">{m.eposta || m.ePosta}</td>
-                            <td className="px-4 py-3 text-right">
-                              <button
-                                onClick={() => openDuzenleMisafirModal(m)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-navy/15 text-navy text-xs font-medium hover:bg-cream cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5 text-gold-dark" />
-                                Düzenle
-                              </button>
+                            <td className="px-4 py-3.5">{m.tcPasaport}</td>
+                            <td className="px-4 py-3.5">{m.telefon}</td>
+                            <td className="px-4 py-3.5 text-sage">{m.eposta || m.ePosta}</td>
+                            <td className="px-4 py-3.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  onClick={() => {
+                                    setMailMisafir(m);
+                                    setMailForm({
+                                      konu: 'FMÇ Suites Konaklama Bilgilendirmesi',
+                                      mesaj: `Sayın ${m.ad} ${m.soyad},\n\n`,
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-terracotta/30 text-terracotta text-xs font-semibold hover:bg-terracotta/10 cursor-pointer"
+                                  title="Misafire E-posta Gönder"
+                                >
+                                  <Mail className="w-3.5 h-3.5" />
+                                  E-posta
+                                </button>
+                                <button
+                                  onClick={() => openDuzenleMisafirModal(m)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-hairline text-pine text-xs font-semibold hover:bg-linen cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5 text-terracotta" />
+                                  Düzenle
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -1052,15 +1298,15 @@ export default function ResepsiyonPanelPage() {
         )}
       </main>
 
-      {/* MODAL 0: RESEPSİYON İÇİ HIZLI REZERVASYON */}
+      {/* MODAL 0: HIZLI REZERVASYON */}
       {yeniRezModalOpen && (
-        <div className="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-cream overflow-hidden">
-            <div className="bg-navy px-6 py-4 flex items-center justify-between">
-              <h3 className="text-lg text-ivory font-semibold">Resepsiyon Yeni Rezervasyon</h3>
+        <div className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-hairline overflow-hidden">
+            <div className="bg-pine px-6 py-4 flex items-center justify-between">
+              <h3 className="text-lg text-linen font-semibold">Hızlı Rezervasyon Oluştur</h3>
               <button
                 onClick={() => setYeniRezModalOpen(false)}
-                className="text-ivory/70 hover:text-white cursor-pointer"
+                className="text-linen/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1068,14 +1314,12 @@ export default function ResepsiyonPanelPage() {
 
             <form onSubmit={handleYeniRezSubmit} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                  Misafir Seçin
-                </label>
+                <label className="block text-xs font-medium text-sage mb-1">Misafir Seçin</label>
                 <select
                   required
                   value={yeniRezForm.misafirId}
                   onChange={(e) => setYeniRezForm({ ...yeniRezForm, misafirId: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 >
                   <option value="">Misafir seçiniz...</option>
                   {misafirler.map((m) => (
@@ -1088,9 +1332,7 @@ export default function ResepsiyonPanelPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                    Giriş Tarihi
-                  </label>
+                  <label className="block text-xs font-medium text-sage mb-1">Giriş Tarihi</label>
                   <input
                     type="date"
                     required
@@ -1100,13 +1342,11 @@ export default function ResepsiyonPanelPage() {
                       setYeniRezForm((prev) => ({ ...prev, girisTarihi: val, odaId: '' }));
                       fetchModalMusaitOdalar(val, yeniRezForm.cikisTarihi);
                     }}
-                    className="w-full px-3 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                    Çıkış Tarihi
-                  </label>
+                  <label className="block text-xs font-medium text-sage mb-1">Çıkış Tarihi</label>
                   <input
                     type="date"
                     required
@@ -1116,41 +1356,40 @@ export default function ResepsiyonPanelPage() {
                       setYeniRezForm((prev) => ({ ...prev, cikisTarihi: val, odaId: '' }));
                       fetchModalMusaitOdalar(yeniRezForm.girisTarihi, val);
                     }}
-                    className="w-full px-3 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                  Müsait Oda ({modalOdaLoading ? 'Sorgulanıyor...' : `${modalMusaitOdalar.length} oda`})
+                <label className="block text-xs font-medium text-sage mb-1">
+                  Müsait Oda ({modalOdaLoading ? 'Aranıyor...' : `${modalMusaitOdalar.length} oda`})
                 </label>
                 <select
                   required
                   value={yeniRezForm.odaId}
                   onChange={(e) => setYeniRezForm({ ...yeniRezForm, odaId: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 >
                   <option value="">Müsait oda seçiniz...</option>
                   {modalMusaitOdalar.map((o) => (
                     <option key={o.oda_id} value={o.oda_id}>
-                      Oda {o.oda_numarasi} — {o.tip_adi} (Maks {o.kapasite} kişi • {Number(o.temel_fiyat).toLocaleString('tr-TR')} ₺)
+                      Oda {o.oda_numarasi} — {o.tip_adi} (Maks {o.kapasite} kişi •{' '}
+                      {Number(o.temel_fiyat).toLocaleString('tr-TR')} ₺)
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                  Kişi Sayısı
-                </label>
+                <label className="block text-xs font-medium text-sage mb-1">Kişi Sayısı</label>
                 <input
                   type="number"
                   min={1}
                   required
                   value={yeniRezForm.kisiSayisi}
                   onChange={(e) => setYeniRezForm({ ...yeniRezForm, kisiSayisi: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 />
               </div>
 
@@ -1158,15 +1397,15 @@ export default function ResepsiyonPanelPage() {
                 <button
                   type="button"
                   onClick={() => setYeniRezModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-navy/20 text-sm font-medium cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full border border-hairline text-sm font-medium cursor-pointer"
                 >
                   Vazgeç
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-navy text-ivory text-sm font-medium hover:bg-navy-light cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer"
                 >
-                  Rezervasyon Oluştur
+                  Rezervasyonu Oluştur
                 </button>
               </div>
             </form>
@@ -1174,20 +1413,22 @@ export default function ResepsiyonPanelPage() {
         </div>
       )}
 
-      {/* MODAL 1: FOLIO / HARCAMA DETAYI */}
+      {/* MODAL 1: HARCAMA / FOLIO DETAYI + FATURA YAZDIR */}
       {folioKonaklama && (
-        <div className="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-cream overflow-hidden my-8">
-            <div className="bg-navy px-6 py-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-hairline overflow-hidden my-8">
+            <div className="bg-pine px-6 py-4 flex items-center justify-between">
               <div>
-                <h3 className="text-lg text-ivory font-semibold">Konaklama Folio / Harcama Detayı</h3>
-                <p className="text-xs text-gold">
-                  Konaklama #{folioKonaklama.id} • Oda {folioKonaklama.rezervasyon?.oda?.odaNumarasi}
+                <h3 className="text-lg text-linen font-semibold">Konaklama Harcama Özeti</h3>
+                <p className="text-xs text-terracotta">
+                  Oda {folioKonaklama.rezervasyon?.oda?.odaNumarasi} •{' '}
+                  {folioKonaklama.rezervasyon?.misafir?.ad}{' '}
+                  {folioKonaklama.rezervasyon?.misafir?.soyad}
                 </p>
               </div>
               <button
                 onClick={() => setFolioKonaklama(null)}
-                className="text-ivory/70 hover:text-white cursor-pointer"
+                className="text-linen/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1195,20 +1436,24 @@ export default function ResepsiyonPanelPage() {
 
             <div className="p-6 space-y-5 text-sm">
               {folioLoading ? (
-                <div className="h-32 rounded-xl bg-cream/60 animate-pulse" />
+                <div className="h-32 rounded-2xl bg-stone animate-pulse" />
               ) : (
                 <>
                   {folioTutar && (
-                    <div className="bg-ivory rounded-xl p-4 border border-cream space-y-1">
+                    <div className="bg-linen rounded-2xl p-4 border border-hairline space-y-1.5">
                       <div className="flex justify-between">
-                        <span className="text-navy/65">Oda Tutarı ({folioTutar.gece_sayisi} gece):</span>
-                        <span className="font-medium">{Number(folioTutar.oda_tutari || 0).toLocaleString('tr-TR')} ₺</span>
+                        <span className="text-sage">Oda Tutarı ({folioTutar.gece_sayisi} gece):</span>
+                        <span className="font-semibold">
+                          {Number(folioTutar.oda_tutari || 0).toLocaleString('tr-TR')} ₺
+                        </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-navy/65">Ek Hizmetler Toplamı:</span>
-                        <span className="font-medium">{Number(folioTutar.ek_hizmet_tutari || 0).toLocaleString('tr-TR')} ₺</span>
+                        <span className="text-sage">Ek Hizmetler:</span>
+                        <span className="font-semibold">
+                          {Number(folioTutar.ek_hizmet_tutari || 0).toLocaleString('tr-TR')} ₺
+                        </span>
                       </div>
-                      <div className="flex justify-between pt-1.5 border-t border-cream font-bold text-navy">
+                      <div className="flex justify-between pt-2 border-t border-hairline font-bold text-pine">
                         <span>Kalan Bakiye:</span>
                         <span>{Number(folioTutar.kalan_tutar || 0).toLocaleString('tr-TR')} ₺</span>
                       </div>
@@ -1216,20 +1461,20 @@ export default function ResepsiyonPanelPage() {
                   )}
 
                   <div>
-                    <h4 className="text-xs font-semibold uppercase text-navy/70 mb-2">
-                      Alınan Ek Hizmetler ({folioHizmetler.length})
+                    <h4 className="text-xs font-semibold uppercase text-sage mb-2">
+                      Alınan Hizmetler ({folioHizmetler.length})
                     </h4>
                     {folioHizmetler.length === 0 ? (
-                      <p className="text-xs text-navy/55">Henüz ek hizmet eklenmemiş.</p>
+                      <p className="text-xs text-sage">Henüz ek hizmet eklenmemiş.</p>
                     ) : (
-                      <div className="divide-y divide-cream border border-cream rounded-xl overflow-hidden">
+                      <div className="divide-y divide-hairline border border-hairline rounded-2xl overflow-hidden">
                         {folioHizmetler.map((fh) => (
-                          <div key={fh.id} className="px-3.5 py-2.5 flex items-center justify-between text-xs">
+                          <div key={fh.id} className="px-4 py-2.5 flex items-center justify-between text-xs">
                             <div>
-                              <span className="font-medium text-navy">{fh.ekHizmet?.hizmetAdi}</span>
-                              <span className="text-navy/55 ml-2">x{fh.adet}</span>
+                              <span className="font-semibold text-pine">{fh.ekHizmet?.hizmetAdi}</span>
+                              <span className="text-sage ml-2">x{fh.adet}</span>
                             </div>
-                            <span className="font-semibold text-navy">
+                            <span className="font-semibold text-pine">
                               {(Number(fh.ekHizmet?.birimFiyat || 0) * Number(fh.adet || 1)).toLocaleString('tr-TR')} ₺
                             </span>
                           </div>
@@ -1239,15 +1484,15 @@ export default function ResepsiyonPanelPage() {
                   </div>
 
                   <div>
-                    <h4 className="text-xs font-semibold uppercase text-navy/70 mb-2">
-                      Önceki Ödemeler ({folioOdemeler.length})
+                    <h4 className="text-xs font-semibold uppercase text-sage mb-2">
+                      Tahsilat Kayıtları ({folioOdemeler.length})
                     </h4>
                     {folioOdemeler.length === 0 ? (
-                      <p className="text-xs text-navy/55">Henüz tahsilat kaydı yok.</p>
+                      <p className="text-xs text-sage">Henüz tahsilat yapılmamış.</p>
                     ) : (
-                      <div className="divide-y divide-cream border border-cream rounded-xl overflow-hidden">
+                      <div className="divide-y divide-hairline border border-hairline rounded-2xl overflow-hidden">
                         {folioOdemeler.map((od) => (
-                          <div key={od.id} className="px-3.5 py-2.5 flex items-center justify-between text-xs">
+                          <div key={od.id} className="px-4 py-2.5 flex items-center justify-between text-xs">
                             <span className="capitalize">{od.odemeTuru}</span>
                             <span className="font-semibold text-emerald-700">
                               {Number(od.tutar || 0).toLocaleString('tr-TR')} ₺
@@ -1260,12 +1505,24 @@ export default function ResepsiyonPanelPage() {
                 </>
               )}
 
-              <button
-                onClick={() => setFolioKonaklama(null)}
-                className="w-full py-2.5 rounded-xl bg-navy text-ivory text-sm font-medium cursor-pointer"
-              >
-                Kapat
-              </button>
+              <div className="flex gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handlePrintFolio}
+                  disabled={folioLoading}
+                  className="flex-1 py-2.5 rounded-full border border-pine/20 text-pine text-sm font-semibold hover:bg-linen flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Printer className="w-4 h-4 text-terracotta" />
+                  Fatura Yazdır / PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFolioKonaklama(null)}
+                  className="flex-1 py-2.5 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer"
+                >
+                  Kapat
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1273,12 +1530,12 @@ export default function ResepsiyonPanelPage() {
 
       {/* MODAL 2: EK HİZMET EKLE */}
       {ekHizmetModalKonaklama && (
-        <div className="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-cream overflow-hidden">
-            <div className="bg-navy px-6 py-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-hairline overflow-hidden">
+            <div className="bg-pine px-6 py-4 flex items-center justify-between">
               <div>
-                <h3 className="text-lg text-ivory font-semibold">Ek Hizmet İşle</h3>
-                <p className="text-xs text-gold">
+                <h3 className="text-lg text-linen font-semibold">Odaya Hizmet Ekle</h3>
+                <p className="text-xs text-terracotta">
                   Oda {ekHizmetModalKonaklama.rezervasyon?.oda?.odaNumarasi} •{' '}
                   {ekHizmetModalKonaklama.rezervasyon?.misafir?.ad}{' '}
                   {ekHizmetModalKonaklama.rezervasyon?.misafir?.soyad}
@@ -1286,7 +1543,7 @@ export default function ResepsiyonPanelPage() {
               </div>
               <button
                 onClick={() => setEkHizmetModalKonaklama(null)}
-                className="text-ivory/70 hover:text-white cursor-pointer"
+                className="text-linen/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1294,14 +1551,12 @@ export default function ResepsiyonPanelPage() {
 
             <form onSubmit={handleEkHizmetSubmit} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                  Hizmet Seçin
-                </label>
+                <label className="block text-xs font-medium text-sage mb-1">Hizmet Seçin</label>
                 <select
                   required
                   value={seciliEkHizmetId}
                   onChange={(e) => setSeciliEkHizmetId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 >
                   <option value="">Seçiniz...</option>
                   {ekHizmetler.map((h) => (
@@ -1313,16 +1568,14 @@ export default function ResepsiyonPanelPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase text-navy/70 mb-1">
-                  Adet
-                </label>
+                <label className="block text-xs font-medium text-sage mb-1">Adet</label>
                 <input
                   type="number"
                   min={1}
                   required
                   value={ekHizmetAdet}
                   onChange={(e) => setEkHizmetAdet(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 />
               </div>
 
@@ -1330,15 +1583,15 @@ export default function ResepsiyonPanelPage() {
                 <button
                   type="button"
                   onClick={() => setEkHizmetModalKonaklama(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-navy/20 text-sm font-medium cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full border border-hairline text-sm font-medium cursor-pointer"
                 >
                   Vazgeç
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-navy text-ivory text-sm font-medium hover:bg-navy-light cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer"
                 >
-                  Hizmeti Ekle
+                  Hizmeti İşle
                 </button>
               </div>
             </form>
@@ -1346,23 +1599,25 @@ export default function ResepsiyonPanelPage() {
         </div>
       )}
 
-      {/* MODAL 3: CHECK-OUT & ÖDEME */}
+      {/* MODAL 3: CHECK-OUT & ÖDEME (CANLI KART ÖNİZLEMELİ) */}
       {checkOutKonaklama && (
-        <div className="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-cream overflow-hidden my-8">
-            <div className="bg-navy px-6 py-4 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-hairline overflow-hidden my-8">
+            <div className="bg-pine px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Receipt className="w-5 h-5 text-gold" />
+                <Receipt className="w-5 h-5 text-terracotta" />
                 <div>
-                  <h3 className="text-lg text-ivory font-semibold">Check-out & Fatura Tahsilatı</h3>
-                  <p className="text-xs text-gold">
-                    Konaklama #{checkOutKonaklama.id} • Oda {checkOutKonaklama.rezervasyon?.oda?.odaNumarasi}
+                  <h3 className="text-lg text-linen font-semibold">Check-out & Fatura Tahsilatı</h3>
+                  <p className="text-xs text-terracotta">
+                    Oda {checkOutKonaklama.rezervasyon?.oda?.odaNumarasi} •{' '}
+                    {checkOutKonaklama.rezervasyon?.misafir?.ad}{' '}
+                    {checkOutKonaklama.rezervasyon?.misafir?.soyad}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setCheckOutKonaklama(null)}
-                className="text-ivory/70 hover:text-white cursor-pointer"
+                className="text-linen/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1370,28 +1625,28 @@ export default function ResepsiyonPanelPage() {
 
             <form onSubmit={handleCheckOutSubmit} className="p-6 space-y-5">
               {tutarLoading ? (
-                <div className="h-28 rounded-xl bg-cream/60 animate-pulse" />
+                <div className="h-28 rounded-2xl bg-stone animate-pulse" />
               ) : tutarDetay ? (
-                <div className="bg-ivory rounded-xl p-4 border border-cream space-y-1.5 text-sm">
+                <div className="bg-linen rounded-2xl p-4 border border-hairline space-y-1.5 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-navy/65">Konaklama ({tutarDetay.gece_sayisi} gece):</span>
-                    <span className="font-medium">
+                    <span className="text-sage">Konaklama ({tutarDetay.gece_sayisi} gece):</span>
+                    <span className="font-semibold">
                       {Number(tutarDetay.oda_tutari || 0).toLocaleString('tr-TR')} ₺
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-navy/65">Ek Hizmetler:</span>
-                    <span className="font-medium">
+                    <span className="text-sage">Ek Hizmetler:</span>
+                    <span className="font-semibold">
                       {Number(tutarDetay.ek_hizmet_tutari || 0).toLocaleString('tr-TR')} ₺
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-navy/65">Önceden Ödenen:</span>
-                    <span className="font-medium text-emerald-700">
+                    <span className="text-sage">Önceden Ödenen:</span>
+                    <span className="font-semibold text-emerald-700">
                       -{Number(tutarDetay.odenen_tutar || 0).toLocaleString('tr-TR')} ₺
                     </span>
                   </div>
-                  <div className="flex justify-between pt-2 border-t border-cream text-base font-bold text-navy">
+                  <div className="flex justify-between pt-2 border-t border-hairline text-base font-bold text-pine">
                     <span>Tahsil Edilecek Tutar:</span>
                     <span>{Number(tutarDetay.kalan_tutar || 0).toLocaleString('tr-TR')} ₺</span>
                   </div>
@@ -1401,90 +1656,147 @@ export default function ResepsiyonPanelPage() {
               )}
 
               <div>
-                <label className="block text-xs font-semibold uppercase text-navy/70 mb-2">
-                  Ödeme Yöntemi
-                </label>
+                <label className="block text-xs font-medium text-sage mb-2">Ödeme Yöntemi</label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setOdemeTuru('nakit')}
-                    className={`py-2.5 px-3 rounded-xl border text-sm font-medium flex items-center justify-center gap-2 cursor-pointer ${
+                    className={`py-2.5 px-3 rounded-full border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer ${
                       odemeTuru === 'nakit'
-                        ? 'bg-navy text-ivory border-navy'
-                        : 'bg-white text-navy border-navy/15 hover:bg-ivory'
+                        ? 'bg-pine text-linen border-pine'
+                        : 'bg-white text-pine border-hairline hover:bg-linen'
                     }`}
                   >
-                    <Banknote className="w-4 h-4 text-gold" />
+                    <Banknote className="w-4 h-4 text-terracotta" />
                     Nakit
                   </button>
                   <button
                     type="button"
                     onClick={() => setOdemeTuru('kart')}
-                    className={`py-2.5 px-3 rounded-xl border text-sm font-medium flex items-center justify-center gap-2 cursor-pointer ${
+                    className={`py-2.5 px-3 rounded-full border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer ${
                       odemeTuru === 'kart'
-                        ? 'bg-navy text-ivory border-navy'
-                        : 'bg-white text-navy border-navy/15 hover:bg-ivory'
+                        ? 'bg-pine text-linen border-pine'
+                        : 'bg-white text-pine border-hairline hover:bg-linen'
                     }`}
                   >
-                    <CreditCard className="w-4 h-4 text-gold" />
+                    <CreditCard className="w-4 h-4 text-terracotta" />
                     Kredi Kartı (iyzico)
                   </button>
                 </div>
               </div>
 
               {odemeTuru === 'kart' && (
-                <div className="space-y-3 p-4 rounded-xl bg-ivory/70 border border-cream">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Kart Üzerindeki Ad Soyad"
-                    value={kartBilgisi.kartSahibi}
-                    onChange={(e) => setKartBilgisi({ ...kartBilgisi, kartSahibi: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-navy/15 bg-white text-sm"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Kart Numarası (16 Hane)"
-                    maxLength={19}
-                    value={kartBilgisi.kartNumarasi}
-                    onChange={(e) => setKartBilgisi({ ...kartBilgisi, kartNumarasi: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-navy/15 bg-white text-sm"
-                  />
-                  <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-3.5">
+                  {/* Canlı Banka Kartı Önizlemesi */}
+                  <div className="relative rounded-2xl p-5 bg-gradient-to-br from-pine via-pine-light to-terracotta/90 text-linen shadow-lg overflow-hidden">
+                    <div className="flex items-center justify-between mb-6">
+                      <div className="w-9 h-6 rounded-md bg-amber-200/80 border border-amber-100/50" />
+                      <span className="font-mono text-xs tracking-widest uppercase text-linen/90 font-semibold">
+                        {getCardBrand(kartBilgisi.kartNumarasi)}
+                      </span>
+                    </div>
+                    <div className="font-mono text-lg sm:text-xl tracking-[0.18em] mb-5">
+                      {kartBilgisi.kartNumarasi || '•••• •••• •••• ••••'}
+                    </div>
+                    <div className="flex items-end justify-between text-xs">
+                      <div>
+                        <span className="text-[9px] uppercase tracking-widest text-linen/65 block">
+                          Kart Sahibi
+                        </span>
+                        <span className="uppercase font-semibold tracking-wider">
+                          {kartBilgisi.kartSahibi || 'AD SOYAD'}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[9px] uppercase tracking-widest text-linen/65 block">
+                          Son Kullanma
+                        </span>
+                        <span className="font-mono font-semibold">
+                          {(kartBilgisi.sonKullanmaAy || 'AA').padStart(2, '0')} /{' '}
+                          {kartBilgisi.sonKullanmaYil ? kartBilgisi.sonKullanmaYil.slice(-2) : 'YY'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Kart Giriş Alanları */}
+                  <div className="space-y-3 p-4 rounded-2xl bg-linen/80 border border-hairline">
                     <input
                       type="text"
                       required
-                      placeholder="Ay (12)"
-                      maxLength={2}
-                      value={kartBilgisi.sonKullanmaAy}
-                      onChange={(e) => setKartBilgisi({ ...kartBilgisi, sonKullanmaAy: e.target.value })}
-                      className="px-3 py-2 rounded-lg border border-navy/15 bg-white text-sm"
+                      placeholder="Kart Üzerindeki Ad Soyad"
+                      value={kartBilgisi.kartSahibi}
+                      onChange={(e) => setKartBilgisi({ ...kartBilgisi, kartSahibi: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-hairline bg-white text-sm"
                     />
                     <input
                       type="text"
+                      inputMode="numeric"
                       required
-                      placeholder="Yıl (2030)"
-                      maxLength={4}
-                      value={kartBilgisi.sonKullanmaYil}
-                      onChange={(e) => setKartBilgisi({ ...kartBilgisi, sonKullanmaYil: e.target.value })}
-                      className="px-3 py-2 rounded-lg border border-navy/15 bg-white text-sm"
+                      placeholder="0000 0000 0000 0000"
+                      maxLength={19}
+                      value={kartBilgisi.kartNumarasi}
+                      onChange={(e) =>
+                        setKartBilgisi({
+                          ...kartBilgisi,
+                          kartNumarasi: formatCardNumber(e.target.value),
+                        })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-hairline bg-white text-sm font-mono tracking-wider"
                     />
-                    <input
-                      type="text"
-                      required
-                      placeholder="CVC"
-                      maxLength={4}
-                      value={kartBilgisi.cvc}
-                      onChange={(e) => setKartBilgisi({ ...kartBilgisi, cvc: e.target.value })}
-                      className="px-3 py-2 rounded-lg border border-navy/15 bg-white text-sm"
-                    />
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        placeholder="Ay (12)"
+                        maxLength={2}
+                        value={kartBilgisi.sonKullanmaAy}
+                        onChange={(e) =>
+                          setKartBilgisi({
+                            ...kartBilgisi,
+                            sonKullanmaAy: e.target.value.replace(/\D/g, '').slice(0, 2),
+                          })
+                        }
+                        className="px-3 py-2.5 rounded-xl border border-hairline bg-white text-sm font-mono"
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        placeholder="Yıl (2030)"
+                        maxLength={4}
+                        value={kartBilgisi.sonKullanmaYil}
+                        onChange={(e) =>
+                          setKartBilgisi({
+                            ...kartBilgisi,
+                            sonKullanmaYil: e.target.value.replace(/\D/g, '').slice(0, 4),
+                          })
+                        }
+                        className="px-3 py-2.5 rounded-xl border border-hairline bg-white text-sm font-mono"
+                      />
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        required
+                        placeholder="CVC"
+                        maxLength={4}
+                        value={kartBilgisi.cvc}
+                        onChange={(e) =>
+                          setKartBilgisi({
+                            ...kartBilgisi,
+                            cvc: e.target.value.replace(/\D/g, '').slice(0, 4),
+                          })
+                        }
+                        className="px-3 py-2.5 rounded-xl border border-hairline bg-white text-sm font-mono"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
 
               {user?.rol === 'yonetici' && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={hataSimulasyonu}
@@ -1494,9 +1806,9 @@ export default function ResepsiyonPanelPage() {
                   <span className="text-xs text-amber-900">
                     <strong className="flex items-center gap-1">
                       <AlertTriangle className="w-3.5 h-3.5" />
-                      Transaction ROLLBACK Testi (Hata Simülasyonu)
+                      İşlem Geri Alma (ROLLBACK) Simülasyonu
                     </strong>
-                    İşaretlenirse check-out trigger&apos;ı çalıştıktan sonra hata fırlatılır ve tüm değişiklikler geri alınır.
+                    İşaretlenirse tahsilat aşamasında hata simüle edilir ve tüm değişiklikler geri alınır.
                   </span>
                 </label>
               )}
@@ -1505,14 +1817,14 @@ export default function ResepsiyonPanelPage() {
                 <button
                   type="button"
                   onClick={() => setCheckOutKonaklama(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-navy/20 text-sm font-medium cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full border border-hairline text-sm font-medium cursor-pointer"
                 >
                   Vazgeç
                 </button>
                 <button
                   type="submit"
                   disabled={checkOutSubmitting || tutarLoading}
-                  className="flex-1 py-2.5 rounded-xl bg-navy text-ivory text-sm font-semibold hover:bg-navy-light disabled:opacity-60 cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   {checkOutSubmitting ? 'İşleniyor...' : 'Ödemeyi Al & Çıkış Yap'}
                 </button>
@@ -1524,15 +1836,15 @@ export default function ResepsiyonPanelPage() {
 
       {/* MODAL 4: MİSAFİR EKLE / DÜZENLE */}
       {misafirModalOpen && (
-        <div className="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-cream overflow-hidden">
-            <div className="bg-navy px-6 py-4 flex items-center justify-between">
-              <h3 className="text-lg text-ivory font-semibold">
+        <div className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-hairline overflow-hidden">
+            <div className="bg-pine px-6 py-4 flex items-center justify-between">
+              <h3 className="text-lg text-linen font-semibold">
                 {duzenlenenMisafirId ? `Misafir Düzenle (#${duzenlenenMisafirId})` : 'Yeni Misafir Kaydı'}
               </h3>
               <button
                 onClick={() => setMisafirModalOpen(false)}
-                className="text-ivory/70 hover:text-white cursor-pointer"
+                className="text-linen/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1544,35 +1856,35 @@ export default function ResepsiyonPanelPage() {
                   placeholder="Ad"
                   value={misafirForm.ad}
                   onChange={(e) => setMisafirForm({ ...misafirForm, ad: e.target.value })}
-                  className="px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 />
                 <input
                   required
                   placeholder="Soyad"
                   value={misafirForm.soyad}
                   onChange={(e) => setMisafirForm({ ...misafirForm, soyad: e.target.value })}
-                  className="px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 />
                 <input
                   required
                   placeholder="TC / Pasaport No"
                   value={misafirForm.tcPasaport}
                   onChange={(e) => setMisafirForm({ ...misafirForm, tcPasaport: e.target.value })}
-                  className="px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 />
                 <input
                   type="date"
                   required
                   value={misafirForm.dogumTarihi}
                   onChange={(e) => setMisafirForm({ ...misafirForm, dogumTarihi: e.target.value })}
-                  className="px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 />
                 <input
                   required
                   placeholder="Telefon"
                   value={misafirForm.telefon}
                   onChange={(e) => setMisafirForm({ ...misafirForm, telefon: e.target.value })}
-                  className="px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 />
                 <input
                   type="email"
@@ -1580,22 +1892,86 @@ export default function ResepsiyonPanelPage() {
                   placeholder="E-Posta"
                   value={misafirForm.eposta}
                   onChange={(e) => setMisafirForm({ ...misafirForm, eposta: e.target.value })}
-                  className="px-3.5 py-2.5 rounded-xl border border-navy/15 bg-ivory/50 text-sm"
+                  className="px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
                 />
               </div>
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => setMisafirModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-navy/20 text-sm font-medium cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full border border-hairline text-sm font-medium cursor-pointer"
                 >
                   Vazgeç
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-navy text-ivory text-sm font-medium hover:bg-navy-light cursor-pointer"
+                  className="flex-1 py-2.5 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer"
                 >
                   {duzenlenenMisafirId ? 'Güncelle' : 'Kaydet'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: MİSAFİRE E-POSTA GÖNDER */}
+      {mailMisafir && (
+        <div className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-hairline overflow-hidden">
+            <div className="bg-pine px-6 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg text-linen font-semibold">Misafire E-posta Gönder</h3>
+                <p className="text-xs text-terracotta">
+                  Alıcı: {mailMisafir.ad} {mailMisafir.soyad} ({mailMisafir.eposta || mailMisafir.ePosta})
+                </p>
+              </div>
+              <button
+                onClick={() => setMailMisafir(null)}
+                className="text-linen/70 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSendMail} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-sage mb-1">Konu</label>
+                <input
+                  required
+                  value={mailForm.konu}
+                  onChange={(e) => setMailForm({ ...mailForm, konu: e.target.value })}
+                  className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-sage mb-1">Mesajınız</label>
+                <textarea
+                  required
+                  rows={5}
+                  value={mailForm.mesaj}
+                  onChange={(e) => setMailForm({ ...mailForm, mesaj: e.target.value })}
+                  placeholder="Misafire iletmek istediğiniz bilgilendirme mesajını yazın..."
+                  className="w-full px-4 py-3 rounded-xl border border-hairline bg-linen/50 text-sm focus:outline-none focus:border-terracotta"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setMailMisafir(null)}
+                  className="flex-1 py-2.5 rounded-full border border-hairline text-sm font-medium cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="submit"
+                  disabled={mailSending}
+                  className="flex-1 py-2.5 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Send className="w-4 h-4" />
+                  {mailSending ? 'Gönderiliyor...' : 'E-postayı Gönder'}
                 </button>
               </div>
             </form>
