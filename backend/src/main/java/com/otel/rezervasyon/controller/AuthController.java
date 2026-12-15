@@ -29,6 +29,25 @@ public class AuthController {
         return ResponseEntity.ok(authService.register(request));
     }
 
+    @PostMapping("/sifremi-unuttum")
+    public ResponseEntity<Object> sifremiUnuttum(@RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(authService.sifremiUnuttum(body.get("kimlik")));
+    }
+
+    @PostMapping("/sifre-sifirla")
+    public ResponseEntity<Object> sifreSifirla(@RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(
+                authService.sifreSifirla(body.get("kimlik"), body.get("kod"), body.get("yeniSifre"))
+        );
+    }
+
+    @PostMapping("/sifre-degistir")
+    public ResponseEntity<Object> sifreDegistir(@RequestBody Map<String, String> body, Authentication authentication) {
+        return ResponseEntity.ok(
+                authService.sifreDegistir(authentication.getName(), body.get("mevcutSifre"), body.get("yeniSifre"))
+        );
+    }
+
     @GetMapping("/me")
     public ResponseEntity<Object> me(Authentication authentication) {
         Map<String, Object> info = new LinkedHashMap<>();

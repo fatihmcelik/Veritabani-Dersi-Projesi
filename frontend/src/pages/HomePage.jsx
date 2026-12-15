@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Calendar,
   Users,
   Search,
   Layers,
@@ -24,10 +23,13 @@ import {
   ShieldCheck,
   Eye,
   Quote,
+  Scale,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
+import DateRangePicker from '../components/DateRangePicker';
+import Pagination from '../components/Pagination';
 
 const SHOWCASE_SLIDES = [
   {
@@ -94,16 +96,23 @@ const FAQ_ITEMS = [
   },
 ];
 
+const ROOMS_PER_PAGE = 9;
+const REVIEWS_PER_PAGE = 6;
+
 const getRoomImage = (tipAdi) => {
   const found = SHOWCASE_SLIDES.find((s) => s.key === tipAdi);
   return found ? found.image : SHOWCASE_SLIDES[1].image;
 };
 
-const formatDate = (date) => date.toISOString().split('T')[0];
+const formatDate = (date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
 
 const addDays = (baseDate, days) => {
-  const d = new Date(baseDate);
-  d.setDate(d.getDate() + days);
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + days);
   return formatDate(d);
 };
 
@@ -113,6 +122,7 @@ export default function HomePage() {
   const resultsRef = useRef(null);
 
   const today = new Date();
+  const todayStr = formatDate(today);
   const [giris, setGiris] = useState(addDays(today, 1));
   const [cikis, setCikis] = useState(addDays(today, 4));
   const [odaTipiId, setOdaTipiId] = useState('');
@@ -127,15 +137,17 @@ export default function HomePage() {
   const [puanOzet, setPuanOzet] = useState(null);
   const [yorumlar, setYorumlar] = useState([]);
   const [yorumFiltre, setYorumFiltre] = useState('hepsi');
+  const [yorumPage, setYorumPage] = useState(1);
   const [musaitOdalar, setMusaitOdalar] = useState([]);
   const [searching, setSearching] = useState(false);
   const [searchedOnce, setSearchedOnce] = useState(false);
 
-  // Filtre / Sıralama / Görünüm / Favoriler
+  // Filtre / Sıralama / Görünüm / Favoriler / Sayfalama
   const [katFiltre, setKatFiltre] = useState('hepsi');
   const [sadeceFavoriler, setSadeceFavoriler] = useState(false);
   const [siralama, setSiralama] = useState('fiyat_artan');
   const [gorunum, setGorunum] = useState('grid');
+  const [odaPage, setOdaPage] = useState(1);
   const [favoriler, setFavoriler] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('fmc_fav_rooms') || '[]');
@@ -143,6 +155,10 @@ export default function HomePage() {
       return [];
     }
   });
+
+  // Yan Yana Oda Karşılaştırma (Maks. 3 Oda)
+  const [compareIds, setCompareIds] = useState([]);
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
 
   // Hızlı İnceleme ve SSS
   const [previewRoom, setPreviewRoom] = useState(null);
@@ -206,6 +222,20 @@ export default function HomePage() {
     });
   };
 
+  const toggleCompare = (odaId, e) => {
+    e?.stopPropagation();
+    setCompareIds((prev) => {
+      if (prev.includes(odaId)) {
+        return prev.filter((id) => id !== odaId);
+      }
+      if (prev.length >= 3) {
+        toast.error('En fazla 3 odayı yan yana karşılaştırabilirsiniz.');
+        return prev;
+      }
+      return [...prev, odaId];
+    });
+  };
+
   const handleSearch = async (g = giris, c = cikis, tip = odaTipiId) => {
     if (!g || !c || c <= g) {
       toast.error('Çıkış tarihi giriş tarihinden sonra olmalıdır.');
@@ -216,8 +246,11 @@ export default function HomePage() {
       const params = { giris: g, cikis: c };
       if (tip) params.odaTipiId = tip;
       const { data } = await api.get('/odalar/musait', { params });
-      setMusaitOdalar(data || []);
+      const list = data || [];
+      setMusaitOdalar(list);
       setKatFiltre('hepsi');
+      setOdaPage(1);
+      setCompareIds((prev) => prev.filter((id) => list.some((o) => o.oda_id === id)));
       setSearchedOnce(true);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Müsait odalar yüklenemedi.');
@@ -250,7 +283,9 @@ export default function HomePage() {
   };
 
   const nightsCount = () => {
-    const diff = (new Date(cikis) - new Date(giris)) / (1000 * 60 * 60 * 24);
+    const [gy, gm, gd] = giris.split('-').map(Number);
+    const [cy, cm, cd] = cikis.split('-').map(Number);
+    const diff = (Date.UTC(cy, cm - 1, cd) - Date.UTC(gy, gm - 1, gd)) / (1000 * 60 * 60 * 24);
     return diff > 0 ? Math.round(diff) : 1;
   };
 
@@ -271,6 +306,16 @@ export default function HomePage() {
       });
   }, [musaitOdalar, katFiltre, sadeceFavoriler, favoriler, siralama]);
 
+  const pagedOdalar = useMemo(
+    () => gosterilenOdalar.slice((odaPage - 1) * ROOMS_PER_PAGE, odaPage * ROOMS_PER_PAGE),
+    [gosterilenOdalar, odaPage]
+  );
+
+  const compareRooms = useMemo(
+    () => musaitOdalar.filter((o) => compareIds.includes(o.oda_id)),
+    [musaitOdalar, compareIds]
+  );
+
   const yorumKategorileri = useMemo(() => {
     const set = new Set(yorumlar.map((y) => y.odaTipi).filter(Boolean));
     return Array.from(set);
@@ -280,6 +325,11 @@ export default function HomePage() {
     if (yorumFiltre === 'hepsi') return yorumlar;
     return yorumlar.filter((y) => y.odaTipi === yorumFiltre);
   }, [yorumlar, yorumFiltre]);
+
+  const pagedYorumlar = useMemo(
+    () => filtrelenmisYorumlar.slice((yorumPage - 1) * REVIEWS_PER_PAGE, yorumPage * REVIEWS_PER_PAGE),
+    [filtrelenmisYorumlar, yorumPage]
+  );
 
   const previewRoomYorumlari = useMemo(() => {
     if (!previewRoom) return [];
@@ -308,6 +358,7 @@ export default function HomePage() {
 
   const openBookingModal = (room) => {
     setPreviewRoom(null);
+    setCompareModalOpen(false);
     if (!isAuthenticated) {
       toast('Rezervasyon oluşturmak için giriş yapmalısınız.');
       navigate('/login');
@@ -347,7 +398,7 @@ export default function HomePage() {
   const slide = SHOWCASE_SLIDES[activeSlide];
 
   return (
-    <div className="min-h-screen bg-linen pb-24 overflow-x-hidden">
+    <div className="min-h-screen bg-linen pb-28 overflow-x-hidden">
       {/* 1. MODERN BÖLÜNMÜŞ HERO */}
       <section className="relative pt-8 pb-14 lg:pt-12 lg:pb-16">
         <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-terracotta/10 blur-3xl" />
@@ -355,8 +406,8 @@ export default function HomePage() {
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            {/* SOL: Editorial Başlık & Arama Kartı */}
-            <div className="lg:col-span-6 space-y-7 animate-fade-up">
+            {/* SOL: Editorial Başlık & Modern Takvimli Arama Kartı */}
+            <div className="lg:col-span-6 space-y-7 animate-fade-up relative z-20">
               <div>
                 <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 border border-hairline shadow-xs text-xs font-medium text-pine mb-5">
                   <Sparkles className="w-3.5 h-3.5 text-terracotta" />
@@ -402,34 +453,15 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="flex items-center gap-1.5 text-xs font-medium text-sage mb-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-terracotta" />
-                      Giriş Tarihi
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={giris}
-                      onChange={(e) => setGiris(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-hairline bg-linen/60 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="flex items-center gap-1.5 text-xs font-medium text-sage mb-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-terracotta" />
-                      Çıkış Tarihi ({nightsCount()} Gece)
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={cikis}
-                      onChange={(e) => setCikis(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-hairline bg-linen/60 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
-                    />
-                  </div>
-                </div>
+                <DateRangePicker
+                  giris={giris}
+                  cikis={cikis}
+                  minDate={todayStr}
+                  onChange={({ giris: yeniGiris, cikis: yeniCikis }) => {
+                    setGiris(yeniGiris);
+                    setCikis(yeniCikis);
+                  }}
+                />
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-7">
@@ -479,7 +511,7 @@ export default function HomePage() {
 
             {/* SAĞ: Ken Burns Efektli & Otomatik Geçişli Atmosfer Vitrini */}
             <div
-              className="lg:col-span-6 space-y-3.5"
+              className="lg:col-span-6 space-y-3.5 relative z-10"
               onMouseEnter={() => setSlidePaused(true)}
               onMouseLeave={() => setSlidePaused(false)}
             >
@@ -492,7 +524,6 @@ export default function HomePage() {
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-pine/85 via-pine/20 to-transparent" />
 
-                {/* Tıklanınca yorumlara indiren canlı değerlendirme rozeti */}
                 {puanOzet && puanOzet.toplamYorum > 0 ? (
                   <a
                     href="#yorumlar"
@@ -583,7 +614,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* 3. MÜSAİT ODALAR & ETKİLEŞİMLİ FİLTRE */}
+      {/* 3. MÜSAİT ODALAR & ETKİLEŞİMLİ FİLTRE + KARŞILAŞTIRMA + SAYFALAMA */}
       <section ref={resultsRef} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-16 scroll-mt-24">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-hairline">
           <div>
@@ -600,7 +631,10 @@ export default function HomePage() {
             <div className="flex items-center gap-1 bg-white border border-hairline rounded-full p-1">
               <button
                 type="button"
-                onClick={() => setKatFiltre('hepsi')}
+                onClick={() => {
+                  setKatFiltre('hepsi');
+                  setOdaPage(1);
+                }}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                   katFiltre === 'hepsi' ? 'bg-pine text-linen' : 'text-sage hover:text-pine'
                 }`}
@@ -611,7 +645,10 @@ export default function HomePage() {
                 <button
                   key={kat}
                   type="button"
-                  onClick={() => setKatFiltre(String(kat))}
+                  onClick={() => {
+                    setKatFiltre(String(kat));
+                    setOdaPage(1);
+                  }}
                   className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                     String(katFiltre) === String(kat)
                       ? 'bg-pine text-linen'
@@ -625,7 +662,10 @@ export default function HomePage() {
 
             <button
               type="button"
-              onClick={() => setSadeceFavoriler(!sadeceFavoriler)}
+              onClick={() => {
+                setSadeceFavoriler((prev) => !prev);
+                setOdaPage(1);
+              }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-medium transition-all cursor-pointer ${
                 sadeceFavoriler
                   ? 'bg-terracotta text-linen border-terracotta'
@@ -640,7 +680,10 @@ export default function HomePage() {
               <SlidersHorizontal className="w-3.5 h-3.5 text-terracotta" />
               <select
                 value={siralama}
-                onChange={(e) => setSiralama(e.target.value)}
+                onChange={(e) => {
+                  setSiralama(e.target.value);
+                  setOdaPage(1);
+                }}
                 className="text-xs font-medium text-pine bg-transparent focus:outline-none cursor-pointer"
               >
                 <option value="fiyat_artan">Fiyat: Artan</option>
@@ -675,7 +718,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="mt-8">
+        <div className="mt-8 space-y-6">
           {searching ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
               {[1, 2, 3].map((i) => (
@@ -691,13 +734,16 @@ export default function HomePage() {
             </div>
           ) : gorunum === 'grid' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-              {gosterilenOdalar.map((oda) => {
+              {pagedOdalar.map((oda) => {
                 const isFav = favoriler.includes(oda.oda_id);
+                const isCompared = compareIds.includes(oda.oda_id);
                 const katPuan = puanOzet?.kategoriler?.[oda.tip_adi];
                 return (
                   <article
                     key={oda.oda_id}
-                    className="group bg-white rounded-3xl border border-hairline/80 overflow-hidden shadow-xs hover:shadow-2xl hover:shadow-pine/10 hover:-translate-y-1.5 transition-all duration-300 flex flex-col"
+                    className={`group bg-white rounded-3xl border overflow-hidden shadow-xs hover:shadow-2xl hover:shadow-pine/10 hover:-translate-y-1.5 transition-all duration-300 flex flex-col ${
+                      isCompared ? 'border-terracotta ring-2 ring-terracotta/25' : 'border-hairline/80'
+                    }`}
                   >
                     <div
                       onClick={() => setPreviewRoom(oda)}
@@ -714,18 +760,33 @@ export default function HomePage() {
                         {oda.tip_adi} • #{oda.oda_numarasi}
                       </span>
 
-                      <button
-                        type="button"
-                        onClick={(e) => toggleFavori(oda.oda_id, e)}
-                        className="absolute top-3.5 right-3.5 w-9 h-9 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center shadow-xs hover:scale-110 transition-transform cursor-pointer"
-                        aria-label="Favorilere ekle"
-                      >
-                        <Heart
-                          className={`w-4 h-4 transition-colors ${
-                            isFav ? 'text-terracotta fill-terracotta' : 'text-pine/70'
+                      <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => toggleCompare(oda.oda_id, e)}
+                          className={`w-9 h-9 rounded-full backdrop-blur-sm flex items-center justify-center shadow-xs hover:scale-110 transition-all cursor-pointer ${
+                            isCompared
+                              ? 'bg-terracotta text-linen'
+                              : 'bg-white/90 text-pine/70 hover:text-terracotta'
                           }`}
-                        />
-                      </button>
+                          title={isCompared ? 'Karşılaştırmadan çıkar' : 'Yan yana karşılaştır'}
+                          aria-label="Karşılaştır"
+                        >
+                          <Scale className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => toggleFavori(oda.oda_id, e)}
+                          className="w-9 h-9 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center shadow-xs hover:scale-110 transition-transform cursor-pointer"
+                          aria-label="Favorilere ekle"
+                        >
+                          <Heart
+                            className={`w-4 h-4 transition-colors ${
+                              isFav ? 'text-terracotta fill-terracotta' : 'text-pine/70'
+                            }`}
+                          />
+                        </button>
+                      </div>
 
                       <span className="absolute bottom-3 left-3.5 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-pine/85 text-linen text-[11px] font-medium opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
                         <Eye className="w-3 h-3" />
@@ -787,8 +848,9 @@ export default function HomePage() {
             </div>
           ) : (
             <div className="bg-white rounded-3xl border border-hairline divide-y divide-hairline overflow-hidden shadow-xs">
-              {gosterilenOdalar.map((oda) => {
+              {pagedOdalar.map((oda) => {
                 const isFav = favoriler.includes(oda.oda_id);
+                const isCompared = compareIds.includes(oda.oda_id);
                 const katPuan = puanOzet?.kategoriler?.[oda.tip_adi];
                 return (
                   <div
@@ -813,6 +875,17 @@ export default function HomePage() {
                               {katPuan.ortalama}
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={(e) => toggleCompare(oda.oda_id, e)}
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer ${
+                              isCompared
+                                ? 'bg-terracotta text-linen border-terracotta'
+                                : 'border-hairline text-sage hover:text-pine'
+                            }`}
+                          >
+                            {isCompared ? 'Kıyaslanıyor' : 'Karşılaştır'}
+                          </button>
                           <button
                             type="button"
                             onClick={(e) => toggleFavori(oda.oda_id, e)}
@@ -849,6 +922,21 @@ export default function HomePage() {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* Müsait Odalar Sayfalama */}
+          {!searching && gosterilenOdalar.length > ROOMS_PER_PAGE && (
+            <div className="bg-white rounded-2xl border border-hairline overflow-hidden shadow-xs">
+              <Pagination
+                currentPage={odaPage}
+                totalItems={gosterilenOdalar.length}
+                pageSize={ROOMS_PER_PAGE}
+                onPageChange={(page) => {
+                  setOdaPage(page);
+                  resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              />
             </div>
           )}
         </div>
@@ -1040,7 +1128,7 @@ export default function HomePage() {
                 <span className="font-serif text-3xl font-bold text-pine block">
                   {ekHizmetler.length}
                 </span>
-                <span className="text-xs text-sage">Özel Otel Hizmeti</span>
+                <span className="text-xs text-sage">Ek Hizmet & Olanak</span>
               </div>
               <div>
                 <span className="font-serif text-3xl font-bold text-pine block">7/24</span>
@@ -1051,7 +1139,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 6. MİSAFİR DEĞERLENDİRMELERİ (CANLI VERİTABANI YORUMLARI) */}
+      {/* 6. MİSAFİR DEĞERLENDİRMELERİ + SAYFALAMA */}
       <section id="yorumlar" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-24 scroll-mt-24">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
           <div>
@@ -1087,7 +1175,10 @@ export default function HomePage() {
             <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-full border border-hairline w-fit">
               <button
                 type="button"
-                onClick={() => setYorumFiltre('hepsi')}
+                onClick={() => {
+                  setYorumFiltre('hepsi');
+                  setYorumPage(1);
+                }}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                   yorumFiltre === 'hepsi' ? 'bg-pine text-linen' : 'text-sage hover:text-pine'
                 }`}
@@ -1098,7 +1189,10 @@ export default function HomePage() {
                 <button
                   key={tip}
                   type="button"
-                  onClick={() => setYorumFiltre(tip)}
+                  onClick={() => {
+                    setYorumFiltre(tip);
+                    setYorumPage(1);
+                  }}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                     yorumFiltre === tip ? 'bg-pine text-linen' : 'text-sage hover:text-pine'
                   }`}
@@ -1119,58 +1213,71 @@ export default function HomePage() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filtrelenmisYorumlar.slice(0, 9).map((y) => (
-              <article
-                key={y.id}
-                className="bg-white rounded-3xl border border-hairline p-6 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between gap-5"
-              >
-                <div className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-0.5">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Star
-                          key={s}
-                          className={`w-4 h-4 ${
-                            s <= y.puan ? 'text-terracotta fill-terracotta' : 'text-hairline'
-                          }`}
-                        />
-                      ))}
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {pagedYorumlar.map((y) => (
+                <article
+                  key={y.id}
+                  className="bg-white rounded-3xl border border-hairline p-6 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between gap-5"
+                >
+                  <div className="space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-0.5">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-4 h-4 ${
+                              s <= y.puan ? 'text-terracotta fill-terracotta' : 'text-hairline'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-linen border border-hairline text-[11px] font-semibold text-pine">
+                        {y.odaTipi} • #{y.odaNumarasi}
+                      </span>
                     </div>
-                    <span className="px-3 py-1 rounded-full bg-linen border border-hairline text-[11px] font-semibold text-pine">
-                      {y.odaTipi} • #{y.odaNumarasi}
-                    </span>
+
+                    <p className="text-sm text-pine/80 leading-relaxed">
+                      {y.yorum && y.yorum.trim().length > 0
+                        ? `“${y.yorum}”`
+                        : 'Konaklama deneyimi yıldızla değerlendirildi.'}
+                    </p>
                   </div>
 
-                  <p className="text-sm text-pine/80 leading-relaxed">
-                    {y.yorum && y.yorum.trim().length > 0
-                      ? `“${y.yorum}”`
-                      : 'Konaklama deneyimi yıldızla değerlendirildi.'}
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-hairline/70 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-8 h-8 rounded-full bg-pine text-linen font-semibold flex items-center justify-center uppercase">
-                      {(y.misafir || 'M')[0]}
-                    </span>
-                    <div>
-                      <span className="font-semibold text-pine block">{y.misafir}</span>
-                      <span className="text-[10px] text-sage">Doğrulanmış Misafir</span>
+                  <div className="pt-4 border-t border-hairline/70 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-8 h-8 rounded-full bg-pine text-linen font-semibold flex items-center justify-center uppercase">
+                        {(y.misafir || 'M')[0]}
+                      </span>
+                      <div>
+                        <span className="font-semibold text-pine block">{y.misafir}</span>
+                        <span className="text-[10px] text-sage">Doğrulanmış Misafir</span>
+                      </div>
                     </div>
+                    <span className="text-sage">
+                      {y.tarih
+                        ? new Date(y.tarih).toLocaleDateString('tr-TR', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : ''}
+                    </span>
                   </div>
-                  <span className="text-sage">
-                    {y.tarih
-                      ? new Date(y.tarih).toLocaleDateString('tr-TR', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        })
-                      : ''}
-                  </span>
-                </div>
-              </article>
-            ))}
+                </article>
+              ))}
+            </div>
+
+            {filtrelenmisYorumlar.length > REVIEWS_PER_PAGE && (
+              <div className="bg-white rounded-2xl border border-hairline overflow-hidden shadow-xs">
+                <Pagination
+                  currentPage={yorumPage}
+                  totalItems={filtrelenmisYorumlar.length}
+                  pageSize={REVIEWS_PER_PAGE}
+                  onPageChange={setYorumPage}
+                />
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -1217,6 +1324,50 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* YÜZEN KARŞILAŞTIRMA ÇUBUĞU */}
+      {compareRooms.length > 0 && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-2xl bg-pine text-linen rounded-full px-5 py-3 shadow-2xl border border-linen/15 flex items-center justify-between gap-4 animate-fade-up">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Scale className="w-4 h-4 text-terracotta shrink-0" />
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {compareRooms.map((r) => (
+                <span
+                  key={r.oda_id}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pine-light text-xs font-medium whitespace-nowrap"
+                >
+                  #{r.oda_numarasi} {r.tip_adi}
+                  <button
+                    type="button"
+                    onClick={() => toggleCompare(r.oda_id)}
+                    className="hover:text-terracotta cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCompareIds([])}
+              className="text-xs text-linen/70 hover:text-white cursor-pointer"
+            >
+              Temizle
+            </button>
+            <button
+              type="button"
+              disabled={compareRooms.length < 2}
+              onClick={() => setCompareModalOpen(true)}
+              className="px-4 py-1.5 rounded-full bg-terracotta text-linen text-xs font-semibold hover:bg-terracotta-dark disabled:opacity-50 cursor-pointer"
+            >
+              Karşılaştır ({compareRooms.length}/3)
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* YUKARI ÇIK BUTONU */}
       {showBackTop && (
         <button
@@ -1229,7 +1380,129 @@ export default function HomePage() {
         </button>
       )}
 
-      {/* HIZLI İNCELEME (QUICK-VIEW) MODALI — ODA YORUMLARI DAHİL */}
+      {/* YAN YANA ODA KARŞILAŞTIRMA MODALI */}
+      {compareModalOpen && compareRooms.length >= 2 && (
+        <div
+          onClick={() => setCompareModalOpen(false)}
+          className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-4xl w-full border border-hairline shadow-2xl overflow-hidden my-8 animate-fade-up"
+          >
+            <div className="bg-pine px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Scale className="w-5 h-5 text-terracotta" />
+                <div>
+                  <h3 className="text-lg text-linen font-semibold">Oda Karşılaştırma</h3>
+                  <p className="text-xs text-linen/70">
+                    {giris} → {cikis} ({nightsCount()} Gece)
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setCompareModalOpen(false)}
+                className="text-linen/70 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead>
+                  <tr className="border-b border-hairline">
+                    <th className="py-3 pr-4 text-xs uppercase text-sage w-40">Özellik</th>
+                    {compareRooms.map((r) => (
+                      <th key={r.oda_id} className="py-3 px-3 min-w-[180px]">
+                        <img
+                          src={getRoomImage(r.tip_adi)}
+                          alt={r.tip_adi}
+                          className="w-full h-28 object-cover rounded-2xl mb-2.5"
+                        />
+                        <span className="font-serif text-base font-semibold text-pine block">
+                          {r.tip_adi}
+                        </span>
+                        <span className="text-xs text-sage font-normal">Oda #{r.oda_numarasi}</span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline">
+                  <tr>
+                    <td className="py-3.5 pr-4 text-xs font-semibold uppercase text-sage">Gecelik Fiyat</td>
+                    {compareRooms.map((r) => (
+                      <td key={r.oda_id} className="py-3.5 px-3 font-bold text-pine">
+                        {Number(r.temel_fiyat).toLocaleString('tr-TR')} ₺
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td className="py-3.5 pr-4 text-xs font-semibold uppercase text-sage">
+                      {nightsCount()} Gece Toplam
+                    </td>
+                    {compareRooms.map((r) => (
+                      <td key={r.oda_id} className="py-3.5 px-3 font-bold text-terracotta text-base">
+                        {(Number(r.temel_fiyat) * nightsCount()).toLocaleString('tr-TR')} ₺
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td className="py-3.5 pr-4 text-xs font-semibold uppercase text-sage">Kapasite</td>
+                    {compareRooms.map((r) => (
+                      <td key={r.oda_id} className="py-3.5 px-3 text-pine">
+                        Maks. {r.kapasite} Misafir
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td className="py-3.5 pr-4 text-xs font-semibold uppercase text-sage">Kat</td>
+                    {compareRooms.map((r) => (
+                      <td key={r.oda_id} className="py-3.5 px-3 text-pine">
+                        {r.kat}. Kat
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td className="py-3.5 pr-4 text-xs font-semibold uppercase text-sage">Misafir Puanı</td>
+                    {compareRooms.map((r) => {
+                      const p = puanOzet?.kategoriler?.[r.tip_adi];
+                      return (
+                        <td key={r.oda_id} className="py-3.5 px-3">
+                          {p ? (
+                            <span className="inline-flex items-center gap-1 text-terracotta font-semibold">
+                              <Star className="w-3.5 h-3.5 fill-terracotta" />
+                              {p.ortalama} / 5 ({p.adet})
+                            </span>
+                          ) : (
+                            <span className="text-xs text-sage">Henüz puanlanmadı</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                  <tr>
+                    <td className="py-4 pr-4" />
+                    {compareRooms.map((r) => (
+                      <td key={r.oda_id} className="py-4 px-3">
+                        <button
+                          type="button"
+                          onClick={() => openBookingModal(r)}
+                          className="w-full py-2.5 px-4 rounded-full bg-pine text-linen text-xs font-semibold hover:bg-terracotta transition-colors cursor-pointer"
+                        >
+                          Bu Odayı Ayırt
+                        </button>
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HIZLI İNCELEME (QUICK-VIEW) MODALI */}
       {previewRoom && (
         <div
           onClick={() => setPreviewRoom(null)}
@@ -1280,7 +1553,6 @@ export default function HomePage() {
                 <div className="p-3 rounded-2xl bg-linen text-center">7/24 Oda Servisi</div>
               </div>
 
-              {/* Bu Oda Kategorisine Ait Gerçek Yorumlar */}
               {previewRoomYorumlari.length > 0 && (
                 <div className="space-y-2.5 pt-2 border-t border-hairline">
                   <span className="text-xs font-semibold uppercase tracking-wider text-sage block">

@@ -29,6 +29,14 @@ public class MisafirController {
         return ResponseEntity.ok(misafirService.profilim(authentication.getName()));
     }
 
+    @PutMapping("/profilim")
+    public ResponseEntity<Object> profilimGuncelle(
+            @RequestBody MisafirRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(misafirService.profilimGuncelle(authentication.getName(), request));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<Object> getir(@PathVariable Integer id) {
         return ResponseEntity.ok(misafirService.misafirGetir(id));

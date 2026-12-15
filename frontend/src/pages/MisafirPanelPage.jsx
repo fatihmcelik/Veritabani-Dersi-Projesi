@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   CalendarCheck,
   History,
   BedDouble,
   XCircle,
   User,
-  Phone,
-  Mail,
   CreditCard,
-  Cake,
   ArrowUpRight,
   CheckCircle2,
   Clock,
   Sparkles,
   Star,
   X,
+  Lock,
+  Save,
+  Eye,
+  EyeOff,
+  ShieldCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
@@ -29,11 +31,19 @@ const DURUM_STIL = {
   iptal: { badge: 'bg-rose-100 text-rose-800 border-rose-200', label: 'İptal Edildi', step: 0 },
 };
 
+const VALID_TABS = ['rezervasyonlar', 'konaklamalar', 'profil'];
 const PAGE_SIZE = 8;
 
 export default function MisafirPanelPage() {
   const { user } = useAuth();
-  const [tab, setTab] = useState('rezervasyonlar');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTab = searchParams.get('tab');
+  const tab = VALID_TABS.includes(urlTab) ? urlTab : 'rezervasyonlar';
+
+  const setTab = (nextTab) => {
+    setSearchParams({ tab: nextTab });
+  };
+
   const [rezervasyonlar, setRezervasyonlar] = useState([]);
   const [konaklamalar, setKonaklamalar] = useState([]);
   const [degerlendirmeler, setDegerlendirmeler] = useState([]);
@@ -43,7 +53,23 @@ export default function MisafirPanelPage() {
   const [rezPage, setRezPage] = useState(1);
   const [konPage, setKonPage] = useState(1);
 
-  // Puanlama Modal State
+  const [profilForm, setProfilForm] = useState({
+    ad: '',
+    soyad: '',
+    telefon: '',
+    eposta: '',
+    dogumTarihi: '',
+  });
+  const [profilSaving, setProfilSaving] = useState(false);
+
+  const [sifreForm, setSifreForm] = useState({
+    mevcutSifre: '',
+    yeniSifre: '',
+    yeniSifreTekrar: '',
+  });
+  const [showPass, setShowPass] = useState(false);
+  const [sifreSaving, setSifreSaving] = useState(false);
+
   const [puanKonaklama, setPuanKonaklama] = useState(null);
   const [puan, setPuan] = useState(5);
   const [yorum, setYorum] = useState('');
@@ -58,10 +84,21 @@ export default function MisafirPanelPage() {
         api.get('/misafirler/profilim'),
         api.get('/degerlendirmeler/benim').catch(() => ({ data: [] })),
       ]);
+      const p = profilRes.data || null;
       setRezervasyonlar((rezRes.data || []).sort((a, b) => b.id - a.id));
       setKonaklamalar((konRes.data || []).sort((a, b) => b.id - a.id));
-      setProfil(profilRes.data || null);
+      setProfil(p);
       setDegerlendirmeler(degRes.data || []);
+
+      if (p) {
+        setProfilForm({
+          ad: p.ad || '',
+          soyad: p.soyad || '',
+          telefon: p.telefon || '',
+          eposta: p.eposta || p.ePosta || '',
+          dogumTarihi: p.dogumTarihi || '',
+        });
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Hesap bilgileri yüklenemedi.');
     } finally {
@@ -107,6 +144,41 @@ export default function MisafirPanelPage() {
     }
   };
 
+  const handleProfilSubmit = async (e) => {
+    e.preventDefault();
+    setProfilSaving(true);
+    try {
+      const { data } = await api.put('/misafirler/profilim', profilForm);
+      setProfil(data);
+      toast.success('Profil bilgileriniz güncellendi.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Profil güncellenemedi.');
+    } finally {
+      setProfilSaving(false);
+    }
+  };
+
+  const handleSifreSubmit = async (e) => {
+    e.preventDefault();
+    if (sifreForm.yeniSifre !== sifreForm.yeniSifreTekrar) {
+      toast.error('Yeni şifreler birbiriyle eşleşmiyor.');
+      return;
+    }
+    setSifreSaving(true);
+    try {
+      const { data } = await api.post('/auth/sifre-degistir', {
+        mevcutSifre: sifreForm.mevcutSifre,
+        yeniSifre: sifreForm.yeniSifre,
+      });
+      toast.success(data.mesaj || 'Şifreniz başarıyla değiştirildi.');
+      setSifreForm({ mevcutSifre: '', yeniSifre: '', yeniSifreTekrar: '' });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Şifre değiştirilemedi.');
+    } finally {
+      setSifreSaving(false);
+    }
+  };
+
   const getKonaklamaPuani = (konaklamaId) =>
     degerlendirmeler.find((d) => d.konaklama?.id === konaklamaId);
 
@@ -131,10 +203,11 @@ export default function MisafirPanelPage() {
               Misafir Hesabı
             </span>
             <h1 className="text-3xl sm:text-4xl font-semibold mt-1">
-              Hoş geldiniz, {profil ? `${profil.ad} ${profil.soyad}` : user?.adSoyad || user?.kullaniciAdi}
+              Hoş geldiniz,{' '}
+              {profil ? `${profil.ad} ${profil.soyad}` : user?.adSoyad || user?.kullaniciAdi}
             </h1>
             <p className="text-sm text-linen/75 mt-1.5">
-              Yaklaşan rezervasyonlarınızı yönetebilir, tamamlanan konaklamalarınızı puanlayabilirsiniz.
+              Yaklaşan rezervasyonlarınızı yönetebilir, tamamlanan konaklamalarınızı puanlayabilir ve profilinizi güncelleyebilirsiniz.
             </p>
           </div>
 
@@ -168,7 +241,7 @@ export default function MisafirPanelPage() {
         {[
           { id: 'rezervasyonlar', label: `Rezervasyonlarım (${rezervasyonlar.length})`, icon: CalendarCheck },
           { id: 'konaklamalar', label: `Konaklama Geçmişim (${konaklamalar.length})`, icon: History },
-          { id: 'profil', label: 'Profil Bilgilerim', icon: User },
+          { id: 'profil', label: 'Profil & Güvenlik', icon: User },
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -365,54 +438,176 @@ export default function MisafirPanelPage() {
           </div>
         )
       ) : (
-        <div className="bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden max-w-2xl">
-          <div className="p-6 sm:p-8 border-b border-hairline flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-pine text-linen flex items-center justify-center font-serif text-2xl font-semibold">
-              {profil?.ad?.[0] || user?.kullaniciAdi?.[0]?.toUpperCase()}
-            </div>
-            <div>
-              <h2 className="text-2xl text-pine font-semibold">
-                {profil ? `${profil.ad} ${profil.soyad}` : user?.adSoyad}
-              </h2>
-              <p className="text-xs text-sage">Kullanıcı Adı: {user?.kullaniciAdi}</p>
-            </div>
-          </div>
-
-          <div className="p-6 sm:p-8 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div className="p-4 rounded-2xl bg-linen border border-hairline/70">
-              <span className="flex items-center gap-1.5 text-xs text-sage mb-1">
-                <CreditCard className="w-3.5 h-3.5 text-terracotta" />
-                TC Kimlik / Pasaport
-              </span>
-              <p className="font-semibold text-pine">{profil?.tcPasaport || '-'}</p>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleProfilSubmit}
+            className="lg:col-span-7 bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden"
+          >
+            <div className="p-6 sm:p-7 border-b border-hairline flex items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-pine text-linen flex items-center justify-center font-serif text-2xl font-semibold">
+                {profilForm.ad?.[0] || user?.kullaniciAdi?.[0]?.toUpperCase()}
+              </div>
+              <div>
+                <h2 className="text-2xl text-pine font-semibold">Profil Bilgilerim</h2>
+                <p className="text-xs text-sage">Kullanıcı Adı: {user?.kullaniciAdi}</p>
+              </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-linen border border-hairline/70">
-              <span className="flex items-center gap-1.5 text-xs text-sage mb-1">
-                <Cake className="w-3.5 h-3.5 text-terracotta" />
-                Doğum Tarihi
-              </span>
-              <p className="font-semibold text-pine">{profil?.dogumTarihi || '-'}</p>
+            <div className="p-6 sm:p-7 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-sage mb-1">Ad</label>
+                  <input
+                    required
+                    value={profilForm.ad}
+                    onChange={(e) => setProfilForm({ ...profilForm, ad: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-sage mb-1">Soyad</label>
+                  <input
+                    required
+                    value={profilForm.soyad}
+                    onChange={(e) => setProfilForm({ ...profilForm, soyad: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-sage mb-1">Telefon</label>
+                  <input
+                    required
+                    value={profilForm.telefon}
+                    onChange={(e) => setProfilForm({ ...profilForm, telefon: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-sage mb-1">Doğum Tarihi</label>
+                  <input
+                    type="date"
+                    required
+                    value={profilForm.dogumTarihi}
+                    onChange={(e) => setProfilForm({ ...profilForm, dogumTarihi: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-sage mb-1">E-Posta Adresi</label>
+                <input
+                  type="email"
+                  required
+                  value={profilForm.eposta}
+                  onChange={(e) => setProfilForm({ ...profilForm, eposta: e.target.value })}
+                  className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                />
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-linen border border-hairline/70 flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 text-sage">
+                  <CreditCard className="w-3.5 h-3.5 text-terracotta" />
+                  TC Kimlik / Pasaport (Değiştirilemez)
+                </span>
+                <span className="font-mono font-semibold text-pine">
+                  {profil?.tcPasaport || '-'}
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={profilSaving}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                {profilSaving ? 'Kaydediliyor...' : 'Bilgileri Güncelle'}
+              </button>
+            </div>
+          </form>
+
+          <form
+            onSubmit={handleSifreSubmit}
+            className="lg:col-span-5 bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden h-fit"
+          >
+            <div className="p-6 sm:p-7 border-b border-hairline flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-terracotta/15 text-terracotta flex items-center justify-center">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-xl text-pine font-semibold">Şifre Değiştir</h2>
+                <p className="text-xs text-sage">Hesap güvenliğiniz için güçlü şifre belirleyin</p>
+              </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-linen border border-hairline/70">
-              <span className="flex items-center gap-1.5 text-xs text-sage mb-1">
-                <Phone className="w-3.5 h-3.5 text-terracotta" />
-                Telefon
-              </span>
-              <p className="font-semibold text-pine">{profil?.telefon || '-'}</p>
-            </div>
+            <div className="p-6 sm:p-7 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-sage mb-1">Mevcut Şifre</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-sage absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    value={sifreForm.mevcutSifre}
+                    onChange={(e) => setSifreForm({ ...sifreForm, mevcutSifre: e.target.value })}
+                    placeholder="••••••••"
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((p) => !p)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-sage hover:text-pine cursor-pointer"
+                  >
+                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
 
-            <div className="p-4 rounded-2xl bg-linen border border-hairline/70">
-              <span className="flex items-center gap-1.5 text-xs text-sage mb-1">
-                <Mail className="w-3.5 h-3.5 text-terracotta" />
-                E-Posta
-              </span>
-              <p className="font-semibold text-pine break-all">
-                {profil?.eposta || profil?.ePosta || '-'}
-              </p>
+              <div>
+                <label className="block text-xs font-medium text-sage mb-1">Yeni Şifre</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-sage absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    value={sifreForm.yeniSifre}
+                    onChange={(e) => setSifreForm({ ...sifreForm, yeniSifre: e.target.value })}
+                    placeholder="En az 4 karakter"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-sage mb-1">
+                  Yeni Şifre (Tekrar)
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-sage absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    value={sifreForm.yeniSifreTekrar}
+                    onChange={(e) =>
+                      setSifreForm({ ...sifreForm, yeniSifreTekrar: e.target.value })
+                    }
+                    placeholder="Şifrenizi tekrar girin"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={sifreSaving}
+                className="w-full py-3 rounded-full bg-pine text-linen text-sm font-semibold hover:bg-terracotta transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {sifreSaving ? 'Güncelleniyor...' : 'Şifreyi Güncelle'}
+              </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
 

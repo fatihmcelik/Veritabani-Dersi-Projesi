@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  
+  /* Modern FMÇ Suites Paleti */
   --color-linen: #FAF8F4;
   --color-stone: #F1ECE3;
   --color-hairline: #E6DFD3;
@@ -283,19 +283,51 @@ html.dark .border-rose-200\/80 {
   border-color: rgba(244, 63, 94, 0.35);
 }
 
-/* Recharts karanlık mod uyumu */
+/* Recharts karanlık mod uyumu (çubuk, donut, çizgi, legend ve tooltip) */
 html.dark .recharts-cartesian-grid line {
   stroke: #263C34;
 }
+html.dark .recharts-cartesian-axis-line,
+html.dark .recharts-cartesian-axis-tick-line {
+  stroke: #3A574D;
+}
 html.dark .recharts-cartesian-axis-tick-value {
-  fill: #9BB0A7 !important;
+  fill: #A9BDB4 !important;
+}
+html.dark .recharts-wrapper [fill="#11241E"] {
+  fill: #4EA885 !important;
+}
+html.dark .recharts-wrapper [stroke="#11241E"] {
+  stroke: #63B999 !important;
+}
+html.dark .recharts-pie-sector path {
+  stroke: #15221D !important;
+  stroke-width: 2px;
+}
+html.dark .recharts-tooltip-cursor {
+  fill: rgba(255, 255, 255, 0.06) !important;
 }
 html.dark .recharts-legend-item-text {
-  color: #D2DCD7 !important;
+  color: #E2EAE6 !important;
 }
 html.dark .recharts-default-tooltip {
   background-color: #15221D !important;
   border-color: #2A433A !important;
   color: #F2EFE9 !important;
   border-radius: 12px;
+}
+html.dark .recharts-default-tooltip .recharts-tooltip-label {
+  color: #F2EFE9 !important;
+}
+html.dark .recharts-default-tooltip .recharts-tooltip-item {
+  color: #F2EFE9 !important;
+}
+html.dark .recharts-default-tooltip .recharts-tooltip-item[style*="rgb(17, 36, 30)"],
+html.dark .recharts-default-tooltip .recharts-tooltip-item[style*="#11241E"],
+html.dark .recharts-default-tooltip .recharts-tooltip-item[style*="#11241e"] {
+  color: #63C49F !important;
+}
+html.dark .recharts-default-tooltip .recharts-tooltip-item[style*="rgb(212, 101, 62)"],
+html.dark .recharts-default-tooltip .recharts-tooltip-item[style*="#D4653E"] {
+  color: #F28B66 !important;
 }

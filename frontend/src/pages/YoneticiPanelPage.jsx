@@ -18,6 +18,7 @@ import {
   ChevronDown,
   Star,
   Printer,
+  Download,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -62,6 +63,7 @@ const ISLEM_ETIKET = {
 };
 
 const PAGE_SIZE = 15;
+const TABLE_PAGE_SIZE = 10;
 const formatTL = (val) => `${Number(val || 0).toLocaleString('tr-TR')} ₺`;
 const todayStr = new Date().toISOString().split('T')[0];
 
@@ -70,6 +72,25 @@ const escHtml = (val) =>
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+
+const downloadCsv = (filename, headers, rows) => {
+  const escCsv = (cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`;
+  const lines = [
+    headers.map(escCsv).join(';'),
+    ...rows.map((r) => r.map(escCsv).join(';')),
+  ];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
 
 export default function YoneticiPanelPage() {
   const [activeTab, setActiveTab] = useState('raporlar');
@@ -91,6 +112,10 @@ export default function YoneticiPanelPage() {
   const [logFiltre, setLogFiltre] = useState('hepsi');
   const [expandedLogId, setExpandedLogId] = useState(null);
 
+  // Sayfalama State'leri
+  const [odaPage, setOdaPage] = useState(1);
+  const [sezonPage, setSezonPage] = useState(1);
+  const [personelPage, setPersonelPage] = useState(1);
   const [odemePage, setOdemePage] = useState(1);
   const [degPage, setDegPage] = useState(1);
   const [logPage, setLogPage] = useState(1);
@@ -207,6 +232,44 @@ export default function YoneticiPanelPage() {
     const numeric = Number(yeniYil);
     setYil(numeric);
     loadRaporlar(numeric);
+  };
+
+  const handleExportRaporCsv = () => {
+    if (!aylikRaporlar.length) return;
+    downloadCsv(
+      `FMC_Suites_Gelir_Doluluk_${yil}.csv`,
+      ['Ay', 'Yıl', 'Rezervasyon Sayısı', 'Doluluk (%)', 'Nakit Gelir (TL)', 'Kart Geliri (TL)', 'Toplam Gelir (TL)'],
+      aylikRaporlar.map((r) => [
+        r.ayAdi,
+        yil,
+        r.rezervasyonSayisi,
+        r.dolulukOrani,
+        r.nakitGelir,
+        r.kartGelir,
+        r.toplamGelir,
+      ])
+    );
+    toast.success(`${yil} yılı gelir raporu CSV olarak indirildi.`);
+  };
+
+  const handleExportOdemelerCsv = () => {
+    if (!odemeler.length) {
+      toast.error('Dışa aktarılacak ödeme kaydı yok.');
+      return;
+    }
+    downloadCsv(
+      `FMC_Suites_Tahsilatlar_${todayStr}.csv`,
+      ['Makbuz No', 'Oda No', 'Misafir', 'Ödeme Yöntemi', 'Tarih', 'Tutar (TL)'],
+      odemeler.map((od) => [
+        od.id,
+        od.konaklama?.rezervasyon?.oda?.odaNumarasi || '-',
+        `${od.konaklama?.rezervasyon?.misafir?.ad || ''} ${od.konaklama?.rezervasyon?.misafir?.soyad || ''}`.trim(),
+        od.odemeTuru,
+        od.tarih ? new Date(od.tarih).toLocaleString('tr-TR') : '-',
+        od.tutar,
+      ])
+    );
+    toast.success('Tahsilat geçmişi CSV olarak indirildi.');
   };
 
   const handleOdaTipiSubmit = async (e) => {
@@ -454,6 +517,16 @@ export default function YoneticiPanelPage() {
     { name: 'Nakit', value: yillikNakitGelir },
   ];
 
+  // Sayfalanmış Dilimler
+  const pagedOdalar = odalar.slice((odaPage - 1) * TABLE_PAGE_SIZE, odaPage * TABLE_PAGE_SIZE);
+  const pagedSezonlar = sezonFiyatlari.slice(
+    (sezonPage - 1) * TABLE_PAGE_SIZE,
+    sezonPage * TABLE_PAGE_SIZE
+  );
+  const pagedPersoneller = personeller.slice(
+    (personelPage - 1) * TABLE_PAGE_SIZE,
+    personelPage * TABLE_PAGE_SIZE
+  );
   const pagedOdemeler = odemeler.slice((odemePage - 1) * PAGE_SIZE, odemePage * PAGE_SIZE);
   const pagedDegerlendirmeler = degerlendirmeler.slice((degPage - 1) * PAGE_SIZE, degPage * PAGE_SIZE);
 
@@ -514,7 +587,7 @@ export default function YoneticiPanelPage() {
           </div>
         ) : (
           <>
-            {/* 1. GELİR & DOLULUK ANALİZİ */}
+            {/* 1. GELİR & DOLULUK ANALİZİ + CSV İNDİR */}
             {activeTab === 'raporlar' && (
               <div className="space-y-7">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -527,19 +600,31 @@ export default function YoneticiPanelPage() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-full border border-hairline">
-                    <CalendarDays className="w-4 h-4 text-terracotta" />
-                    <select
-                      value={yil}
-                      onChange={(e) => handleYilDegistir(e.target.value)}
-                      className="text-sm font-semibold text-pine bg-transparent focus:outline-none cursor-pointer"
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportRaporCsv}
+                      disabled={raporLoading || aylikRaporlar.length === 0}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-hairline bg-white text-xs font-semibold text-pine hover:border-terracotta hover:text-terracotta transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      {[2024, 2025, 2026, 2027].map((y) => (
-                        <option key={y} value={y}>
-                          {y} Yılı
-                        </option>
-                      ))}
-                    </select>
+                      <Download className="w-3.5 h-3.5 text-terracotta" />
+                      Excel / CSV İndir
+                    </button>
+
+                    <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-full border border-hairline">
+                      <CalendarDays className="w-4 h-4 text-terracotta" />
+                      <select
+                        value={yil}
+                        onChange={(e) => handleYilDegistir(e.target.value)}
+                        className="text-sm font-semibold text-pine bg-transparent focus:outline-none cursor-pointer"
+                      >
+                        {[2024, 2025, 2026, 2027].map((y) => (
+                          <option key={y} value={y}>
+                            {y} Yılı
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
 
@@ -714,7 +799,7 @@ export default function YoneticiPanelPage() {
               </div>
             )}
 
-            {/* 2. ODA YÖNETİMİ */}
+            {/* 2. ODA YÖNETİMİ + SAYFALAMA */}
             {activeTab === 'odalar' && (
               <div className="space-y-8">
                 <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
@@ -837,7 +922,7 @@ export default function YoneticiPanelPage() {
                   </div>
                 </div>
 
-                {/* Odalar */}
+                {/* Odalar + Sayfalama */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   <form
                     onSubmit={handleOdaSubmit}
@@ -915,58 +1000,66 @@ export default function YoneticiPanelPage() {
                     </div>
                   </form>
 
-                  <div className="lg:col-span-2 bg-white rounded-3xl border border-hairline shadow-xs overflow-x-auto max-h-96 overflow-y-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline sticky top-0">
-                        <tr>
-                          <th className="px-5 py-3.5">Oda No</th>
-                          <th className="px-5 py-3.5">Kat</th>
-                          <th className="px-5 py-3.5">Kategori</th>
-                          <th className="px-5 py-3.5">Durum</th>
-                          <th className="px-5 py-3.5 text-right">İşlem</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-hairline">
-                        {odalar.map((o) => (
-                          <tr key={o.id} className="hover:bg-linen/50">
-                            <td className="px-5 py-3 font-semibold text-pine">#{o.odaNumarasi}</td>
-                            <td className="px-5 py-3">{o.kat}. Kat</td>
-                            <td className="px-5 py-3">{o.odaTipi?.tipAdi}</td>
-                            <td className="px-5 py-3 capitalize">{o.durum}</td>
-                            <td className="px-5 py-3 text-right">
-                              <div className="inline-flex gap-1">
-                                <button
-                                  onClick={() => {
-                                    setEditOdaId(o.id);
-                                    setOdaForm({
-                                      odaNumarasi: o.odaNumarasi || '',
-                                      kat: o.kat || 1,
-                                      odaTipiId: o.odaTipi?.id || '',
-                                      durum: o.durum || 'bos',
-                                    });
-                                  }}
-                                  className="p-2 rounded-full text-pine hover:bg-linen cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4 text-terracotta" />
-                                </button>
-                                <button
-                                  onClick={() => handleOdaSil(o.id)}
-                                  className="p-2 rounded-full text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </td>
+                  <div className="lg:col-span-2 bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left">
+                        <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline">
+                          <tr>
+                            <th className="px-5 py-3.5">Oda No</th>
+                            <th className="px-5 py-3.5">Kat</th>
+                            <th className="px-5 py-3.5">Kategori</th>
+                            <th className="px-5 py-3.5">Durum</th>
+                            <th className="px-5 py-3.5 text-right">İşlem</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-hairline">
+                          {pagedOdalar.map((o) => (
+                            <tr key={o.id} className="hover:bg-linen/50">
+                              <td className="px-5 py-3 font-semibold text-pine">#{o.odaNumarasi}</td>
+                              <td className="px-5 py-3">{o.kat}. Kat</td>
+                              <td className="px-5 py-3">{o.odaTipi?.tipAdi}</td>
+                              <td className="px-5 py-3 capitalize">{o.durum}</td>
+                              <td className="px-5 py-3 text-right">
+                                <div className="inline-flex gap-1">
+                                  <button
+                                    onClick={() => {
+                                      setEditOdaId(o.id);
+                                      setOdaForm({
+                                        odaNumarasi: o.odaNumarasi || '',
+                                        kat: o.kat || 1,
+                                        odaTipiId: o.odaTipi?.id || '',
+                                        durum: o.durum || 'bos',
+                                      });
+                                    }}
+                                    className="p-2 rounded-full text-pine hover:bg-linen cursor-pointer"
+                                  >
+                                    <Pencil className="w-4 h-4 text-terracotta" />
+                                  </button>
+                                  <button
+                                    onClick={() => handleOdaSil(o.id)}
+                                    className="p-2 rounded-full text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <Pagination
+                      currentPage={odaPage}
+                      totalItems={odalar.length}
+                      pageSize={TABLE_PAGE_SIZE}
+                      onPageChange={setOdaPage}
+                    />
                   </div>
                 </div>
               </div>
             )}
 
-            {/* 3. SEZON FİYATLARI & EK HİZMETLER */}
+            {/* 3. SEZON FİYATLARI & EK HİZMETLER + SAYFALAMA */}
             {activeTab === 'fiyatlar' && (
               <div className="space-y-8">
                 <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
@@ -1032,36 +1125,44 @@ export default function YoneticiPanelPage() {
                     </button>
                   </form>
 
-                  <div className="lg:col-span-2 bg-white rounded-3xl border border-hairline shadow-xs overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline">
-                        <tr>
-                          <th className="px-5 py-3.5">Kategori</th>
-                          <th className="px-5 py-3.5">Tarih Aralığı</th>
-                          <th className="px-5 py-3.5">Gecelik Fiyat</th>
-                          <th className="px-5 py-3.5 text-right">İşlem</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-hairline">
-                        {sezonFiyatlari.map((s) => (
-                          <tr key={s.id} className="hover:bg-linen/50">
-                            <td className="px-5 py-3.5 font-semibold text-pine">{s.odaTipi?.tipAdi}</td>
-                            <td className="px-5 py-3.5 text-sage">
-                              {s.baslangicTarihi} → {s.bitisTarihi}
-                            </td>
-                            <td className="px-5 py-3.5 font-semibold">{formatTL(s.gecelikFiyat)}</td>
-                            <td className="px-5 py-3.5 text-right">
-                              <button
-                                onClick={() => handleSezonSil(s.id)}
-                                className="p-2 rounded-full text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </td>
+                  <div className="lg:col-span-2 bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left">
+                        <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline">
+                          <tr>
+                            <th className="px-5 py-3.5">Kategori</th>
+                            <th className="px-5 py-3.5">Tarih Aralığı</th>
+                            <th className="px-5 py-3.5">Gecelik Fiyat</th>
+                            <th className="px-5 py-3.5 text-right">İşlem</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-hairline">
+                          {pagedSezonlar.map((s) => (
+                            <tr key={s.id} className="hover:bg-linen/50">
+                              <td className="px-5 py-3.5 font-semibold text-pine">{s.odaTipi?.tipAdi}</td>
+                              <td className="px-5 py-3.5 text-sage">
+                                {s.baslangicTarihi} → {s.bitisTarihi}
+                              </td>
+                              <td className="px-5 py-3.5 font-semibold">{formatTL(s.gecelikFiyat)}</td>
+                              <td className="px-5 py-3.5 text-right">
+                                <button
+                                  onClick={() => handleSezonSil(s.id)}
+                                  className="p-2 rounded-full text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <Pagination
+                      currentPage={sezonPage}
+                      totalItems={sezonFiyatlari.length}
+                      pageSize={TABLE_PAGE_SIZE}
+                      onPageChange={setSezonPage}
+                    />
                   </div>
                 </div>
 
@@ -1158,7 +1259,7 @@ export default function YoneticiPanelPage() {
               </div>
             )}
 
-            {/* 4. PERSONEL EKİBİ */}
+            {/* 4. PERSONEL EKİBİ + SAYFALAMA */}
             {activeTab === 'personeller' && (
               <div className="space-y-6">
                 <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
@@ -1264,73 +1365,93 @@ export default function YoneticiPanelPage() {
                     </div>
                   </form>
 
-                  <div className="lg:col-span-2 bg-white rounded-3xl border border-hairline shadow-xs overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline">
-                        <tr>
-                          <th className="px-5 py-3.5">Ad Soyad</th>
-                          <th className="px-5 py-3.5">Görev</th>
-                          <th className="px-5 py-3.5">Hesap</th>
-                          <th className="px-5 py-3.5">İşe Giriş</th>
-                          <th className="px-5 py-3.5 text-right">İşlem</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-hairline">
-                        {personeller.map((p) => (
-                          <tr key={p.id} className="hover:bg-linen/50">
-                            <td className="px-5 py-3.5 font-semibold text-pine">
-                              {p.ad} {p.soyad}
-                            </td>
-                            <td className="px-5 py-3.5 capitalize">
-                              <span className="px-3 py-1 rounded-full bg-linen text-pine text-xs font-semibold">
-                                {String(p.gorev || '').replace('_', ' ')}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3.5 text-xs text-sage">
-                              {p.kullanici?.kullaniciAdi || '-'}
-                            </td>
-                            <td className="px-5 py-3.5 text-xs text-sage">{p.iseGirisTarihi || '-'}</td>
-                            <td className="px-5 py-3.5 text-right">
-                              <div className="inline-flex gap-1">
-                                <button
-                                  onClick={() => {
-                                    setEditPersonelId(p.id);
-                                    setPersonelForm({
-                                      kullaniciAdi: p.kullanici?.kullaniciAdi || '',
-                                      sifre: '',
-                                      ad: p.ad || '',
-                                      soyad: p.soyad || '',
-                                      gorev: p.gorev || 'resepsiyonist',
-                                      iseGirisTarihi: p.iseGirisTarihi || todayStr,
-                                    });
-                                  }}
-                                  className="p-2 rounded-full text-pine hover:bg-linen cursor-pointer"
-                                >
-                                  <Pencil className="w-4 h-4 text-terracotta" />
-                                </button>
-                                <button
-                                  onClick={() => handlePersonelSil(p.id)}
-                                  className="p-2 rounded-full text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </td>
+                  <div className="lg:col-span-2 bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left">
+                        <thead className="bg-linen text-sage text-xs uppercase border-b border-hairline">
+                          <tr>
+                            <th className="px-5 py-3.5">Ad Soyad</th>
+                            <th className="px-5 py-3.5">Görev</th>
+                            <th className="px-5 py-3.5">Hesap</th>
+                            <th className="px-5 py-3.5">İşe Giriş</th>
+                            <th className="px-5 py-3.5 text-right">İşlem</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-hairline">
+                          {pagedPersoneller.map((p) => (
+                            <tr key={p.id} className="hover:bg-linen/50">
+                              <td className="px-5 py-3.5 font-semibold text-pine">
+                                {p.ad} {p.soyad}
+                              </td>
+                              <td className="px-5 py-3.5 capitalize">
+                                <span className="px-3 py-1 rounded-full bg-linen text-pine text-xs font-semibold">
+                                  {String(p.gorev || '').replace('_', ' ')}
+                                </span>
+                              </td>
+                              <td className="px-5 py-3.5 text-xs text-sage">
+                                {p.kullanici?.kullaniciAdi || '-'}
+                              </td>
+                              <td className="px-5 py-3.5 text-xs text-sage">{p.iseGirisTarihi || '-'}</td>
+                              <td className="px-5 py-3.5 text-right">
+                                <div className="inline-flex gap-1">
+                                  <button
+                                    onClick={() => {
+                                      setEditPersonelId(p.id);
+                                      setPersonelForm({
+                                        kullaniciAdi: p.kullanici?.kullaniciAdi || '',
+                                        sifre: '',
+                                        ad: p.ad || '',
+                                        soyad: p.soyad || '',
+                                        gorev: p.gorev || 'resepsiyonist',
+                                        iseGirisTarihi: p.iseGirisTarihi || todayStr,
+                                      });
+                                    }}
+                                    className="p-2 rounded-full text-pine hover:bg-linen cursor-pointer"
+                                  >
+                                    <Pencil className="w-4 h-4 text-terracotta" />
+                                  </button>
+                                  <button
+                                    onClick={() => handlePersonelSil(p.id)}
+                                    className="p-2 rounded-full text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <Pagination
+                      currentPage={personelPage}
+                      totalItems={personeller.length}
+                      pageSize={TABLE_PAGE_SIZE}
+                      onPageChange={setPersonelPage}
+                    />
                   </div>
                 </div>
               </div>
             )}
 
-            {/* 5. TAHSİLAT GEÇMİŞİ + MAKBUZ YAZDIR */}
+            {/* 5. TAHSİLAT GEÇMİŞİ + MAKBUZ YAZDIR + CSV İNDİR */}
             {activeTab === 'odemeler' && (
               <div className="space-y-5">
-                <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
-                  Tahsilat Geçmişi ({odemeler.length})
-                </h1>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
+                    Tahsilat Geçmişi ({odemeler.length})
+                  </h1>
+
+                  <button
+                    type="button"
+                    onClick={handleExportOdemelerCsv}
+                    disabled={odemeler.length === 0}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-hairline bg-white text-xs font-semibold text-pine hover:border-terracotta hover:text-terracotta transition-colors cursor-pointer disabled:opacity-50 w-fit"
+                  >
+                    <Download className="w-3.5 h-3.5 text-terracotta" />
+                    Excel / CSV İndir
+                  </button>
+                </div>
 
                 <div className="bg-white rounded-3xl border border-hairline shadow-xs overflow-hidden">
                   <div className="overflow-x-auto">

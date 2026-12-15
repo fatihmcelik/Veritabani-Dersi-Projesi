@@ -32,7 +32,12 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
+                        .requestMatchers(
+                                "/api/auth/login",
+                                "/api/auth/register",
+                                "/api/auth/sifremi-unuttum",
+                                "/api/auth/sifre-sifirla"
+                        ).permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/odalar/**",
@@ -42,7 +47,11 @@ public class SecurityConfig {
                                 "/api/degerlendirmeler/ozet",
                                 "/api/degerlendirmeler/liste"
                         ).permitAll()
-                        .requestMatchers("/api/misafirler/profilim", "/api/konaklamalar/benim").authenticated()
+                        .requestMatchers(
+                                "/api/misafirler/profilim",
+                                "/api/konaklamalar/benim",
+                                "/api/auth/sifre-degistir"
+                        ).authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/personeller/kat-gorevlileri").hasAnyRole("RESEPSIYON", "YONETICI")
                         .requestMatchers(HttpMethod.PATCH, "/api/odalar/*/durum").hasAnyRole("RESEPSIYON", "YONETICI")
                         .requestMatchers("/api/personeller/**", "/api/raporlar/**", "/api/loglar/**").hasRole("YONETICI")

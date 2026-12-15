@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +35,26 @@ public class MisafirService {
                 .orElseThrow(() -> new IllegalArgumentException("Kullanici bulunamadi."));
         return misafirRepository.findByKullaniciId(kullanici.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Misafir profili bulunamadi."));
+    }
+
+    public Misafir profilimGuncelle(String kullaniciAdi, MisafirRequest req) {
+        Misafir misafir = profilim(kullaniciAdi);
+        if (req.getAd() == null || req.getAd().isBlank() || req.getSoyad() == null || req.getSoyad().isBlank()) {
+            throw new IllegalArgumentException("Ad ve soyad boş bırakılamaz.");
+        }
+        if (req.getEposta() != null && !req.getEposta().isBlank()) {
+            String yeniEposta = req.getEposta().trim();
+            Optional<Misafir> mevcut = misafirRepository.findByEposta(yeniEposta);
+            if (mevcut.isPresent() && !mevcut.get().getId().equals(misafir.getId())) {
+                throw new IllegalStateException("Bu e-posta adresi başka bir hesap tarafından kullanılıyor.");
+            }
+            misafir.setEPosta(yeniEposta);
+        }
+        misafir.setAd(req.getAd().trim());
+        misafir.setSoyad(req.getSoyad().trim());
+        misafir.setTelefon(req.getTelefon() != null ? req.getTelefon().trim() : null);
+        misafir.setDogumTarihi(req.getDogumTarihi());
+        return misafirRepository.save(misafir);
     }
 
     public Misafir misafirEkle(MisafirRequest req) {

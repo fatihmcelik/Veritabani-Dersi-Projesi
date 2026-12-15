@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 
@@ -18,6 +18,7 @@ export default function RegisterPage() {
     eposta: '',
     dogumTarihi: '',
   });
+  const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const { register } = useAuth();
   const navigate = useNavigate();
@@ -106,15 +107,25 @@ export default function RegisterPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-sage mb-1">Şifre</label>
-              <input
-                type="password"
-                name="sifre"
-                required
-                minLength={4}
-                value={form.sifre}
-                onChange={handleChange}
-                className="w-full px-4 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
-              />
+              <div className="relative">
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  name="sifre"
+                  required
+                  minLength={4}
+                  value={form.sifre}
+                  onChange={handleChange}
+                  className="w-full pl-4 pr-11 py-2.5 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((p) => !p)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-sage hover:text-pine cursor-pointer"
+                  aria-label="Şifreyi göster veya gizle"
+                >
+                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium text-sage mb-1">TC Kimlik / Pasaport</label>

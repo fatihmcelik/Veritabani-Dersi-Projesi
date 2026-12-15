@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Lock, User, ArrowRight } from 'lucide-react';
+import { Lock, User, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 
@@ -10,6 +10,7 @@ const LOGIN_IMAGE =
 export default function LoginPage() {
   const [kullaniciAdi, setKullaniciAdi] = useState('');
   const [sifre, setSifre] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -33,7 +34,6 @@ export default function LoginPage() {
   return (
     <div className="min-h-[calc(100vh-5rem)] flex items-center justify-center px-4 py-12 bg-linen">
       <div className="w-full max-w-4xl bg-white rounded-[2rem] border border-hairline overflow-hidden grid grid-cols-1 md:grid-cols-12 shadow-xl shadow-pine/5">
-        {/* Sol Fotoğraflı Marka Alanı */}
         <div className="md:col-span-5 relative min-h-[240px] flex flex-col justify-between p-8 text-linen overflow-hidden">
           <img
             src={LOGIN_IMAGE}
@@ -56,7 +56,6 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Sağ Form */}
         <form onSubmit={handleSubmit} className="md:col-span-7 p-8 sm:p-11 space-y-5">
           <div>
             <span className="text-xs font-semibold uppercase tracking-widest text-terracotta">
@@ -81,17 +80,33 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-sage mb-1.5">Şifre</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-medium text-sage">Şifre</label>
+              <Link
+                to="/sifremi-unuttum"
+                className="text-xs font-semibold text-terracotta hover:underline"
+              >
+                Şifremi Unuttum?
+              </Link>
+            </div>
             <div className="relative">
               <Lock className="w-4 h-4 text-sage absolute left-4 top-1/2 -translate-y-1/2" />
               <input
-                type="password"
+                type={showPass ? 'text' : 'password'}
                 required
                 value={sifre}
                 onChange={(e) => setSifre(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-11 pr-4 py-3 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
+                className="w-full pl-11 pr-11 py-3 rounded-xl border border-hairline bg-linen/50 focus:bg-white focus:border-terracotta focus:outline-none text-sm"
               />
+              <button
+                type="button"
+                onClick={() => setShowPass((p) => !p)}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-sage hover:text-pine cursor-pointer"
+                aria-label="Şifreyi göster veya gizle"
+              >
+                {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 

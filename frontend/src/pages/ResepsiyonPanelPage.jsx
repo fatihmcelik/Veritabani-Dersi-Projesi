@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutGrid,
   CalendarCheck,
   KeyRound,
   Sparkles,
   Users,
+  BedDouble,
   CheckCircle2,
   XCircle,
   Plus,
@@ -23,6 +24,7 @@ import {
   Mail,
   Send,
   Printer,
+  Command,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
@@ -72,7 +74,15 @@ const MENU_ITEMS = [
 ];
 
 const PAGE_SIZE = 15;
-const formatDate = (date) => date.toISOString().split('T')[0];
+const AKTIF_PAGE_SIZE = 8;
+const TEMIZLIK_VIEW_PAGE_SIZE = 10;
+
+const formatDate = (date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
 
 const formatCardNumber = (val) =>
   val
@@ -116,8 +126,15 @@ export default function ResepsiyonPanelPage() {
   const [rezFiltre, setRezFiltre] = useState('hepsi');
   const [rezArama, setRezArama] = useState('');
   const [rezPage, setRezPage] = useState(1);
+  const [aktifPage, setAktifPage] = useState(1);
+  const [temizlikViewPage, setTemizlikViewPage] = useState(1);
   const [misafirArama, setMisafirArama] = useState('');
   const [misafirPage, setMisafirPage] = useState(1);
+
+  // Ctrl + K Hızlı Arama Modalı
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
+  const quickInputRef = useRef(null);
 
   // Hızlı Rezervasyon Modalı
   const todayStr = formatDate(new Date());
@@ -182,6 +199,28 @@ export default function ResepsiyonPanelPage() {
   const [mailForm, setMailForm] = useState({ konu: '', mesaj: '' });
   const [mailSending, setMailSending] = useState(false);
 
+  // Ctrl + K Kısayol Dinleyicisi
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickOpen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setQuickOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (quickOpen) {
+      setTimeout(() => quickInputRef.current?.focus(), 40);
+    } else {
+      setQuickQuery('');
+    }
+  }, [quickOpen]);
+
   const loadAll = async () => {
     setLoading(true);
     try {
@@ -226,6 +265,51 @@ export default function ResepsiyonPanelPage() {
   useEffect(() => {
     loadAll();
   }, []);
+
+  // Hızlı Arama Sonuçları
+  const quickResults = useMemo(() => {
+    const q = quickQuery.trim().toLowerCase();
+    if (!q) {
+      return {
+        odalar: odalar.slice(0, 4),
+        aktif: aktifKonaklamalar.slice(0, 3),
+        rezervasyonlar: rezervasyonlar.slice(0, 3),
+        misafirler: misafirler.slice(0, 3),
+      };
+    }
+
+    return {
+      odalar: odalar
+        .filter(
+          (o) =>
+            String(o.odaNumarasi).includes(q) ||
+            (o.odaTipi?.tipAdi || '').toLowerCase().includes(q) ||
+            (o.durum || '').toLowerCase().includes(q)
+        )
+        .slice(0, 5),
+      aktif: aktifKonaklamalar
+        .filter((k) => {
+          const ad = `${k.rezervasyon?.misafir?.ad || ''} ${k.rezervasyon?.misafir?.soyad || ''}`.toLowerCase();
+          const odaNo = String(k.rezervasyon?.oda?.odaNumarasi || '');
+          return ad.includes(q) || odaNo.includes(q) || String(k.id).includes(q);
+        })
+        .slice(0, 5),
+      rezervasyonlar: rezervasyonlar
+        .filter((r) => {
+          const ad = `${r.misafir?.ad || ''} ${r.misafir?.soyad || ''}`.toLowerCase();
+          const odaNo = String(r.oda?.odaNumarasi || '');
+          return ad.includes(q) || odaNo.includes(q) || String(r.id).includes(q);
+        })
+        .slice(0, 5),
+      misafirler: misafirler
+        .filter((m) => {
+          const ad = `${m.ad || ''} ${m.soyad || ''}`.toLowerCase();
+          const mail = (m.eposta || m.ePosta || '').toLowerCase();
+          return ad.includes(q) || (m.tcPasaport || '').toLowerCase().includes(q) || mail.includes(q);
+        })
+        .slice(0, 5),
+    };
+  }, [quickQuery, odalar, aktifKonaklamalar, rezervasyonlar, misafirler]);
 
   const katGruplari = useMemo(() => {
     const filtrelenmis = odalar.filter(
@@ -643,6 +727,16 @@ export default function ResepsiyonPanelPage() {
     rezPage * PAGE_SIZE
   );
 
+  const pagedAktifKonaklamalar = aktifKonaklamalar.slice(
+    (aktifPage - 1) * AKTIF_PAGE_SIZE,
+    aktifPage * AKTIF_PAGE_SIZE
+  );
+
+  const pagedOdaTemizlikView = odaTemizlikView.slice(
+    (temizlikViewPage - 1) * TEMIZLIK_VIEW_PAGE_SIZE,
+    temizlikViewPage * TEMIZLIK_VIEW_PAGE_SIZE
+  );
+
   const filtrelenmisMisafirler = misafirler.filter((m) => {
     if (!misafirArama.trim()) return true;
     const q = misafirArama.toLowerCase();
@@ -663,12 +757,27 @@ export default function ResepsiyonPanelPage() {
     <div className="min-h-[calc(100vh-5rem)] bg-linen flex flex-col lg:flex-row">
       {/* SOL NAVİGASYON */}
       <aside className="lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-hairline p-4 lg:p-6 shrink-0">
-        <div className="mb-6 hidden lg:block">
+        <div className="mb-5 hidden lg:block">
           <span className="text-[11px] font-semibold uppercase tracking-widest text-terracotta">
             FMÇ Suites
           </span>
           <h2 className="text-xl text-pine font-semibold mt-0.5">Resepsiyon Masası</h2>
         </div>
+
+        {/* Hızlı Arama Butonu (Ctrl + K) */}
+        <button
+          type="button"
+          onClick={() => setQuickOpen(true)}
+          className="w-full mb-4 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-linen border border-hairline text-xs text-sage hover:border-terracotta hover:text-pine transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-terracotta" />
+            Hızlı Ara...
+          </span>
+          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white border border-hairline font-mono text-[10px] text-sage">
+            Ctrl K
+          </kbd>
+        </button>
 
         <nav className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
           {MENU_ITEMS.map((item) => {
@@ -1006,7 +1115,7 @@ export default function ResepsiyonPanelPage() {
               </div>
             )}
 
-            {/* 3. AKTİF KONAKLAMALAR */}
+            {/* 3. AKTİF KONAKLAMALAR + SAYFALAMA */}
             {activeTab === 'konaklamalar' && (
               <div className="space-y-5">
                 <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
@@ -1018,64 +1127,77 @@ export default function ResepsiyonPanelPage() {
                     Şu an otelde aktif konaklama bulunmuyor. Onaylı bir rezervasyondan Check-in yapabilirsiniz.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {aktifKonaklamalar.map((k) => (
-                      <div
-                        key={k.id}
-                        className="bg-white rounded-3xl border border-hairline p-6 shadow-xs flex flex-col justify-between gap-5"
-                      >
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <span className="text-xs font-semibold uppercase tracking-wider text-terracotta">
-                              Oda {k.rezervasyon?.oda?.odaNumarasi} • {k.rezervasyon?.oda?.odaTipi?.tipAdi}
+                  <div className="space-y-5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      {pagedAktifKonaklamalar.map((k) => (
+                        <div
+                          key={k.id}
+                          className="bg-white rounded-3xl border border-hairline p-6 shadow-xs flex flex-col justify-between gap-5"
+                        >
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <span className="text-xs font-semibold uppercase tracking-wider text-terracotta">
+                                Oda {k.rezervasyon?.oda?.odaNumarasi} • {k.rezervasyon?.oda?.odaTipi?.tipAdi}
+                              </span>
+                              <h3 className="text-xl font-semibold text-pine mt-1">
+                                {k.rezervasyon?.misafir?.ad} {k.rezervasyon?.misafir?.soyad}
+                              </h3>
+                              <p className="text-xs text-sage mt-1.5">
+                                Giriş:{' '}
+                                {k.gercekGirisZamani
+                                  ? new Date(k.gercekGirisZamani).toLocaleString('tr-TR')
+                                  : '-'}{' '}
+                                • Planlanan Çıkış: {k.rezervasyon?.cikisTarihi}
+                              </p>
+                            </div>
+                            <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
+                              Konaklıyor
                             </span>
-                            <h3 className="text-xl font-semibold text-pine mt-1">
-                              {k.rezervasyon?.misafir?.ad} {k.rezervasyon?.misafir?.soyad}
-                            </h3>
-                            <p className="text-xs text-sage mt-1.5">
-                              Giriş:{' '}
-                              {k.gercekGirisZamani
-                                ? new Date(k.gercekGirisZamani).toLocaleString('tr-TR')
-                                : '-'}{' '}
-                              • Planlanan Çıkış: {k.rezervasyon?.cikisTarihi}
-                            </p>
                           </div>
-                          <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
-                            Konaklıyor
-                          </span>
-                        </div>
 
-                        <div className="grid grid-cols-3 gap-2 pt-4 border-t border-hairline/70">
-                          <button
-                            onClick={() => openFolioModal(k)}
-                            className="py-2.5 px-3 rounded-full border border-hairline bg-linen text-pine text-xs font-semibold hover:bg-stone flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-terracotta" />
-                            Harcamalar
-                          </button>
-                          <button
-                            onClick={() => setEkHizmetModalKonaklama(k)}
-                            className="py-2.5 px-3 rounded-full border border-pine/20 text-pine text-xs font-semibold hover:bg-linen flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5 text-terracotta" />
-                            Hizmet Ekle
-                          </button>
-                          <button
-                            onClick={() => openCheckOutModal(k)}
-                            className="py-2.5 px-3 rounded-full bg-pine text-linen text-xs font-semibold hover:bg-terracotta transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <LogOut className="w-3.5 h-3.5" />
-                            Check-out
-                          </button>
+                          <div className="grid grid-cols-3 gap-2 pt-4 border-t border-hairline/70">
+                            <button
+                              onClick={() => openFolioModal(k)}
+                              className="py-2.5 px-3 rounded-full border border-hairline bg-linen text-pine text-xs font-semibold hover:bg-stone flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-terracotta" />
+                              Harcamalar
+                            </button>
+                            <button
+                              onClick={() => setEkHizmetModalKonaklama(k)}
+                              className="py-2.5 px-3 rounded-full border border-pine/20 text-pine text-xs font-semibold hover:bg-linen flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5 text-terracotta" />
+                              Hizmet Ekle
+                            </button>
+                            <button
+                              onClick={() => openCheckOutModal(k)}
+                              className="py-2.5 px-3 rounded-full bg-pine text-linen text-xs font-semibold hover:bg-terracotta transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              Check-out
+                            </button>
+                          </div>
                         </div>
+                      ))}
+                    </div>
+
+                    {aktifKonaklamalar.length > AKTIF_PAGE_SIZE && (
+                      <div className="bg-white rounded-2xl border border-hairline overflow-hidden">
+                        <Pagination
+                          currentPage={aktifPage}
+                          totalItems={aktifKonaklamalar.length}
+                          pageSize={AKTIF_PAGE_SIZE}
+                          onPageChange={setAktifPage}
+                        />
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
               </div>
             )}
 
-            {/* 4. KAT HİZMETLERİ & TEMİZLİK */}
+            {/* 4. KAT HİZMETLERİ & TEMİZLİK + SAYFALAMA */}
             {activeTab === 'temizlik' && (
               <div className="space-y-6">
                 <h1 className="text-2xl sm:text-3xl text-pine font-semibold">
@@ -1171,30 +1293,38 @@ export default function ResepsiyonPanelPage() {
                   {odaTemizlikView.length === 0 ? (
                     <div className="p-8 text-center text-sm text-sage">Kayıt bulunamadı.</div>
                   ) : (
-                    <div className="overflow-x-auto max-h-96 overflow-y-auto">
-                      <table className="w-full text-xs text-left">
-                        <thead className="bg-linen text-sage uppercase border-b border-hairline sticky top-0">
-                          <tr>
-                            {Object.keys(odaTemizlikView[0]).map((col) => (
-                              <th key={col} className="px-4 py-3 whitespace-nowrap">
-                                {col.replace(/_/g, ' ')}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-hairline">
-                          {odaTemizlikView.map((row, idx) => (
-                            <tr key={idx} className="hover:bg-linen/50">
-                              {Object.values(row).map((val, cIdx) => (
-                                <td key={cIdx} className="px-4 py-2.5 whitespace-nowrap">
-                                  {val !== null && val !== undefined ? String(val) : '-'}
-                                </td>
+                    <>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left">
+                          <thead className="bg-linen text-sage uppercase border-b border-hairline">
+                            <tr>
+                              {Object.keys(odaTemizlikView[0]).map((col) => (
+                                <th key={col} className="px-4 py-3 whitespace-nowrap">
+                                  {col.replace(/_/g, ' ')}
+                                </th>
                               ))}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody className="divide-y divide-hairline">
+                            {pagedOdaTemizlikView.map((row, idx) => (
+                              <tr key={idx} className="hover:bg-linen/50">
+                                {Object.values(row).map((val, cIdx) => (
+                                  <td key={cIdx} className="px-4 py-2.5 whitespace-nowrap">
+                                    {val !== null && val !== undefined ? String(val) : '-'}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <Pagination
+                        currentPage={temizlikViewPage}
+                        totalItems={odaTemizlikView.length}
+                        pageSize={TEMIZLIK_VIEW_PAGE_SIZE}
+                        onPageChange={setTemizlikViewPage}
+                      />
+                    </>
                   )}
                 </div>
               </div>
@@ -1298,6 +1428,194 @@ export default function ResepsiyonPanelPage() {
         )}
       </main>
 
+      {/* CTRL + K HIZLI ARAMA KOMUT PALETİ */}
+      {quickOpen && (
+        <div
+          onClick={() => setQuickOpen(false)}
+          className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-start justify-center p-4 pt-16 sm:pt-24"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-xl w-full border border-hairline shadow-2xl overflow-hidden animate-fade-up"
+          >
+            <div className="px-5 py-4 border-b border-hairline flex items-center gap-3">
+              <Command className="w-5 h-5 text-terracotta shrink-0" />
+              <input
+                ref={quickInputRef}
+                type="text"
+                value={quickQuery}
+                onChange={(e) => setQuickQuery(e.target.value)}
+                placeholder="Oda no, misafir adı, TC veya rezervasyon #ID ara..."
+                className="flex-1 bg-transparent border-0 text-sm text-pine focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setQuickOpen(false)}
+                className="text-sage hover:text-pine cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[60vh] overflow-y-auto p-3 space-y-4">
+              {quickResults.aktif.length > 0 && (
+                <div>
+                  <span className="px-3 text-[11px] font-semibold uppercase tracking-wider text-sage block mb-1.5">
+                    Aktif Konaklamalar
+                  </span>
+                  <div className="space-y-1">
+                    {quickResults.aktif.map((k) => (
+                      <button
+                        key={k.id}
+                        type="button"
+                        onClick={() => {
+                          setQuickOpen(false);
+                          setActiveTab('konaklamalar');
+                          openFolioModal(k);
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-2xl hover:bg-linen flex items-center justify-between text-left transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <KeyRound className="w-4 h-4 text-emerald-600" />
+                          <div>
+                            <span className="text-sm font-semibold text-pine block">
+                              {k.rezervasyon?.misafir?.ad} {k.rezervasyon?.misafir?.soyad}
+                            </span>
+                            <span className="text-xs text-sage">
+                              Oda {k.rezervasyon?.oda?.odaNumarasi} • Konaklama #{k.id}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-semibold text-terracotta">Folio Aç →</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {quickResults.odalar.length > 0 && (
+                <div>
+                  <span className="px-3 text-[11px] font-semibold uppercase tracking-wider text-sage block mb-1.5">
+                    Odalar
+                  </span>
+                  <div className="space-y-1">
+                    {quickResults.odalar.map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => {
+                          setQuickOpen(false);
+                          setOdaDurumFiltre(o.durum);
+                          setActiveTab('genel');
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-2xl hover:bg-linen flex items-center justify-between text-left transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <BedDouble className="w-4 h-4 text-terracotta" />
+                          <span className="text-sm font-semibold text-pine">
+                            Oda {o.odaNumarasi} — {o.odaTipi?.tipAdi} ({o.kat}. Kat)
+                          </span>
+                        </div>
+                        <span className="text-xs text-sage capitalize">
+                          {ODA_DURUM_STIL[o.durum]?.label || o.durum}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {quickResults.rezervasyonlar.length > 0 && (
+                <div>
+                  <span className="px-3 text-[11px] font-semibold uppercase tracking-wider text-sage block mb-1.5">
+                    Rezervasyonlar
+                  </span>
+                  <div className="space-y-1">
+                    {quickResults.rezervasyonlar.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => {
+                          setQuickOpen(false);
+                          setRezFiltre('hepsi');
+                          setRezArama(String(r.id));
+                          setRezPage(1);
+                          setActiveTab('rezervasyonlar');
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-2xl hover:bg-linen flex items-center justify-between text-left transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <CalendarCheck className="w-4 h-4 text-sage" />
+                          <div>
+                            <span className="text-sm font-semibold text-pine block">
+                              #{r.id} — {r.misafir?.ad} {r.misafir?.soyad}
+                            </span>
+                            <span className="text-xs text-sage">
+                              Oda {r.oda?.odaNumarasi} • {r.girisTarihi} → {r.cikisTarihi}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-xs capitalize text-sage">{r.durum}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {quickResults.misafirler.length > 0 && (
+                <div>
+                  <span className="px-3 text-[11px] font-semibold uppercase tracking-wider text-sage block mb-1.5">
+                    Misafir Rehberi
+                  </span>
+                  <div className="space-y-1">
+                    {quickResults.misafirler.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setQuickOpen(false);
+                          setMisafirArama(`${m.ad} ${m.soyad}`);
+                          setMisafirPage(1);
+                          setActiveTab('misafirler');
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-2xl hover:bg-linen flex items-center justify-between text-left transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Users className="w-4 h-4 text-sage" />
+                          <div>
+                            <span className="text-sm font-semibold text-pine block">
+                              {m.ad} {m.soyad}
+                            </span>
+                            <span className="text-xs text-sage">
+                              {m.tcPasaport} • {m.telefon}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-xs text-terracotta">Rehbere Git →</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {quickResults.odalar.length === 0 &&
+                quickResults.aktif.length === 0 &&
+                quickResults.rezervasyonlar.length === 0 &&
+                quickResults.misafirler.length === 0 && (
+                  <div className="py-8 text-center text-sm text-sage">
+                    “{quickQuery}” için eşleşen kayıt bulunamadı.
+                  </div>
+                )}
+            </div>
+
+            <div className="px-5 py-2.5 bg-linen border-t border-hairline flex items-center justify-between text-[11px] text-sage">
+              <span>İstediğiniz kayda tıklayarak doğrudan ilgili ekrana geçin</span>
+              <span>ESC ile kapat</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL 0: HIZLI REZERVASYON */}
       {yeniRezModalOpen && (
         <div className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1336,6 +1654,7 @@ export default function ResepsiyonPanelPage() {
                   <input
                     type="date"
                     required
+                    min={todayStr}
                     value={yeniRezForm.girisTarihi}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1350,6 +1669,7 @@ export default function ResepsiyonPanelPage() {
                   <input
                     type="date"
                     required
+                    min={yeniRezForm.girisTarihi || todayStr}
                     value={yeniRezForm.cikisTarihi}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1599,7 +1919,7 @@ export default function ResepsiyonPanelPage() {
         </div>
       )}
 
-      {/* MODAL 3: CHECK-OUT & ÖDEME (CANLI KART ÖNİZLEMELİ) */}
+      {/* MODAL 3: CHECK-OUT & ÖDEME */}
       {checkOutKonaklama && (
         <div className="fixed inset-0 z-50 bg-pine/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-hairline overflow-hidden my-8">
@@ -1687,7 +2007,6 @@ export default function ResepsiyonPanelPage() {
 
               {odemeTuru === 'kart' && (
                 <div className="space-y-3.5">
-                  {/* Canlı Banka Kartı Önizlemesi */}
                   <div className="relative rounded-2xl p-5 bg-gradient-to-br from-pine via-pine-light to-terracotta/90 text-linen shadow-lg overflow-hidden">
                     <div className="flex items-center justify-between mb-6">
                       <div className="w-9 h-6 rounded-md bg-amber-200/80 border border-amber-100/50" />
@@ -1719,7 +2038,6 @@ export default function ResepsiyonPanelPage() {
                     </div>
                   </div>
 
-                  {/* Kart Giriş Alanları */}
                   <div className="space-y-3 p-4 rounded-2xl bg-linen/80 border border-hairline">
                     <input
                       type="text"
