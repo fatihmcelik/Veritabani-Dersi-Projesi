@@ -1,9 +1,11 @@
 -- 1. Veritabanını Oluşturma ve Seçme
-CREATE DATABASE IF NOT EXISTS OtelRezervasyonDB;
+CREATE DATABASE IF NOT EXISTS OtelRezervasyonDB
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
 USE OtelRezervasyonDB;
 
 -- 2. Kullanıcı Tablosu (Kimlik doğrulama ve roller için)
-CREATE TABLE Kullanici (
+CREATE TABLE IF NOT EXISTS Kullanici (
     id INT AUTO_INCREMENT PRIMARY KEY,
     kullanici_adi VARCHAR(50) NOT NULL UNIQUE,
     sifre VARCHAR(255) NOT NULL,
@@ -11,7 +13,7 @@ CREATE TABLE Kullanici (
 );
 
 -- 3. Misafir Tablosu
-CREATE TABLE Misafir (
+CREATE TABLE IF NOT EXISTS Misafir (
     id INT AUTO_INCREMENT PRIMARY KEY,
     kullanici_id INT UNIQUE,
     ad VARCHAR(50) NOT NULL,
@@ -24,7 +26,7 @@ CREATE TABLE Misafir (
 );
 
 -- 4. Personel Tablosu
-CREATE TABLE Personel (
+CREATE TABLE IF NOT EXISTS Personel (
     id INT AUTO_INCREMENT PRIMARY KEY,
     kullanici_id INT UNIQUE,
     ad VARCHAR(50) NOT NULL,
@@ -35,7 +37,7 @@ CREATE TABLE Personel (
 );
 
 -- 5. Oda Tipi Tablosu
-CREATE TABLE OdaTipi (
+CREATE TABLE IF NOT EXISTS OdaTipi (
     id INT AUTO_INCREMENT PRIMARY KEY,
     tip_adi VARCHAR(50) NOT NULL, -- standart, deluxe, suit vb.
     kapasite INT NOT NULL,
@@ -44,7 +46,7 @@ CREATE TABLE OdaTipi (
 );
 
 -- 6. Oda Tablosu
-CREATE TABLE Oda (
+CREATE TABLE IF NOT EXISTS Oda (
     id INT AUTO_INCREMENT PRIMARY KEY,
     oda_numarasi INT NOT NULL UNIQUE,
     kat INT NOT NULL,
@@ -54,7 +56,7 @@ CREATE TABLE Oda (
 );
 
 -- 7. Sezon Fiyatı Tablosu
-CREATE TABLE SezonFiyati (
+CREATE TABLE IF NOT EXISTS SezonFiyati (
     id INT AUTO_INCREMENT PRIMARY KEY,
     oda_tipi_id INT NOT NULL,
     baslangic_tarihi DATE NOT NULL,
@@ -64,7 +66,7 @@ CREATE TABLE SezonFiyati (
 );
 
 -- 8. Rezervasyon Tablosu
-CREATE TABLE Rezervasyon (
+CREATE TABLE IF NOT EXISTS Rezervasyon (
     id INT AUTO_INCREMENT PRIMARY KEY,
     misafir_id INT NOT NULL,
     oda_id INT NOT NULL,
@@ -78,7 +80,7 @@ CREATE TABLE Rezervasyon (
 );
 
 -- 9. Konaklama Tablosu
-CREATE TABLE Konaklama (
+CREATE TABLE IF NOT EXISTS Konaklama (
     id INT AUTO_INCREMENT PRIMARY KEY,
     rezervasyon_id INT NOT NULL UNIQUE,
     gercek_giris_zamani DATETIME,
@@ -89,14 +91,14 @@ CREATE TABLE Konaklama (
 );
 
 -- 10. Ek Hizmet Tablosu
-CREATE TABLE EkHizmet (
+CREATE TABLE IF NOT EXISTS EkHizmet (
     id INT AUTO_INCREMENT PRIMARY KEY,
     hizmet_adi VARCHAR(100) NOT NULL,
     birim_fiyat DECIMAL(10,2) NOT NULL
 );
 
 -- 11. Konaklama Hizmeti Tablosu (Ara Tablo)
-CREATE TABLE KonaklamaHizmeti (
+CREATE TABLE IF NOT EXISTS KonaklamaHizmeti (
     id INT AUTO_INCREMENT PRIMARY KEY,
     konaklama_id INT NOT NULL,
     ek_hizmet_id INT NOT NULL,
@@ -107,7 +109,7 @@ CREATE TABLE KonaklamaHizmeti (
 );
 
 -- 12. Ödeme Tablosu
-CREATE TABLE Odeme (
+CREATE TABLE IF NOT EXISTS Odeme (
     id INT AUTO_INCREMENT PRIMARY KEY,
     konaklama_id INT NOT NULL,
     tutar DECIMAL(10,2) NOT NULL,
@@ -117,7 +119,7 @@ CREATE TABLE Odeme (
 );
 
 -- 13. Temizlik Kaydı Tablosu
-CREATE TABLE TemizlikKaydi (
+CREATE TABLE IF NOT EXISTS TemizlikKaydi (
     id INT AUTO_INCREMENT PRIMARY KEY,
     oda_id INT NOT NULL,
     personel_id INT NOT NULL,
@@ -127,12 +129,22 @@ CREATE TABLE TemizlikKaydi (
     FOREIGN KEY (personel_id) REFERENCES Personel(id)
 );
 
--- 14. İşlem Log Tablosu (Trigger'lar için hazır altyapı)
-CREATE TABLE IslemLog (
+-- 14. İşlem Log Tablosu (Trigger'lar için denetim altyapısı)
+CREATE TABLE IF NOT EXISTS IslemLog (
     id INT AUTO_INCREMENT PRIMARY KEY,
     tablo_adi VARCHAR(50) NOT NULL,
     islem_tipi VARCHAR(50) NOT NULL,
     islem_zamani DATETIME DEFAULT CURRENT_TIMESTAMP,
     eski_veri TEXT,
     yeni_veri TEXT
+);
+
+-- 15. Değerlendirme Tablosu (Check-out sonrası oda puanlama ve yorumları)
+CREATE TABLE IF NOT EXISTS Degerlendirme (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    konaklama_id INT NOT NULL UNIQUE,
+    puan  INT NOT NULL CHECK (puan BETWEEN 1 AND 5),
+    yorum VARCHAR(500),
+    olusturma_zamani DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (konaklama_id) REFERENCES Konaklama(id) ON DELETE CASCADE
 );

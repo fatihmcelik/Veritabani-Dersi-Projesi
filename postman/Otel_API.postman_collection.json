@@ -1,0 +1,504 @@
+{
+  "info": {
+    "name": "FMÇ Suites — Otel Rezervasyon & Konaklama API",
+    "description": "Veritabanı Yönetim Sistemleri Projesi REST API Test Koleksiyonu. JWT yetkilendirme, Stored Procedure, View, Trigger (çakışma & log) ve Check-out Transaction/ROLLBACK senaryolarını kapsar.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080/api"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "rezId",
+      "value": ""
+    },
+    {
+      "key": "konaklamaId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Kimlik Doğrulama (JWT & Şifre)",
+      "item": [
+        {
+          "name": "Login — Misafir (misafir1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const data = pm.response.json();",
+                  "if (data.token) { pm.collectionVariables.set('token', data.token); }",
+                  "pm.test('JWT token alındı', function () { pm.expect(data.token).to.be.a('string').and.not.empty; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kullaniciAdi\": \"misafir1\",\n  \"sifre\": \"123456\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Login — Resepsiyon (resepsiyon1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const data = pm.response.json();",
+                  "if (data.token) { pm.collectionVariables.set('token', data.token); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kullaniciAdi\": \"resepsiyon1\",\n  \"sifre\": \"123456\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Login — Yönetici (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const data = pm.response.json();",
+                  "if (data.token) { pm.collectionVariables.set('token', data.token); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kullaniciAdi\": \"admin\",\n  \"sifre\": \"123456\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Aktif Kullanıcı Bilgisi (/auth/me)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "Şifremi Unuttum (6 Haneli Mail Kodu)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kimlik\": \"misafir1\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/sifremi-unuttum"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Misafir İşlemleri & Çakışma Testi (SP & Trigger)",
+      "item": [
+        {
+          "name": "Müsait Odaları Ara (Stored Procedure)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Liste döndü', function () { pm.expect(pm.response.json()).to.be.an('array'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/odalar/musait?giris=2027-05-10&cikis=2027-05-14",
+              "host": ["{{baseUrl}}"],
+              "path": ["odalar", "musait"],
+              "query": [
+                { "key": "giris", "value": "2027-05-10" },
+                { "key": "cikis", "value": "2027-05-14" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Misafir Profilim",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/misafirler/profilim"
+          }
+        },
+        {
+          "name": "1. Yeni Rezervasyon Oluştur (Başarılı)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rezervasyon oluşturuldu (200/201)', function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });",
+                  "const data = pm.response.json();",
+                  "if (data.id) { pm.collectionVariables.set('rezId', data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"odaId\": 1,\n  \"girisTarihi\": \"2027-05-10\",\n  \"cikisTarihi\": \"2027-05-14\",\n  \"kisiSayisi\": 2\n}"
+            },
+            "url": "{{baseUrl}}/rezervasyonlar"
+          }
+        },
+        {
+          "name": "2. Çakışan Tarihli Rezervasyon Denemesi (Trigger Engellemesi)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trigger çakışan rezervasyonu engelledi (4xx)', function () {",
+                  "  pm.expect(pm.response.code).to.be.within(400, 499);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"odaId\": 1,\n  \"girisTarihi\": \"2027-05-12\",\n  \"cikisTarihi\": \"2027-05-16\",\n  \"kisiSayisi\": 2\n}"
+            },
+            "url": "{{baseUrl}}/rezervasyonlar"
+          }
+        },
+        {
+          "name": "Rezervasyonlarımı Listele",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/rezervasyonlar"
+          }
+        },
+        {
+          "name": "Konaklama Geçmişim",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/konaklamalar/benim"
+          }
+        },
+        {
+          "name": "Oda Değerlendirmeleri Özeti",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{baseUrl}}/degerlendirmeler/ozet"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Resepsiyon Operasyonları (View, Check-in, Ek Hizmet)",
+      "item": [
+        {
+          "name": "Bugünkü Giriş & Çıkışlar (View 1)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/resepsiyon/bugunku-giris-cikislar"
+          }
+        },
+        {
+          "name": "Oda Durum & Son Temizlik Özeti (View 2)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/resepsiyon/oda-durum-temizlik"
+          }
+        },
+        {
+          "name": "Rezervasyonu Onayla (Mail + Log Trigger)",
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "{{baseUrl}}/rezervasyonlar/{{rezId}}/durum?durum=onayli",
+              "host": ["{{baseUrl}}"],
+              "path": ["rezervasyonlar", "{{rezId}}", "durum"],
+              "query": [{ "key": "durum", "value": "onayli" }]
+            }
+          }
+        },
+        {
+          "name": "Check-in Yap (Oda Trigger -> dolu)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Check-in başarılı', function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });",
+                  "const data = pm.response.json();",
+                  "if (data.id) { pm.collectionVariables.set('konaklamaId', data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rezervasyonId\": {{rezId}}\n}"
+            },
+            "url": "{{baseUrl}}/konaklamalar/check-in"
+          }
+        },
+        {
+          "name": "Aktif Konaklamaları Listele",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/konaklamalar/aktif"
+          }
+        },
+        {
+          "name": "Konaklamaya Ek Hizmet Ekle",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ekHizmetId\": 1,\n  \"adet\": 2\n}"
+            },
+            "url": "{{baseUrl}}/konaklamalar/{{konaklamaId}}/ek-hizmet"
+          }
+        },
+        {
+          "name": "Konaklama Toplam Tutarını Hesapla (Stored Procedure)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/konaklamalar/{{konaklamaId}}/tutar"
+          }
+        },
+        {
+          "name": "Bekleyen Temizlik Görevleri",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/temizlik/bekleyenler"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Check-out & ROLLBACK Testi (Transaction)",
+      "item": [
+        {
+          "name": "1. Başarısız Check-out — ROLLBACK Simülasyonu (Yönetici Token ile)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Hata simülasyonu tetiklendi ve işlem ROLLBACK edildi', function () {",
+                  "  pm.expect(pm.response.code).to.be.at.least(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"odemeTuru\": \"nakit\",\n  \"hataSimulasyonu\": true\n}"
+            },
+            "url": "{{baseUrl}}/konaklamalar/{{konaklamaId}}/check-out"
+          }
+        },
+        {
+          "name": "2. ROLLBACK Doğrulama — Konaklama Hâlâ Aktif Mi?",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const kid = Number(pm.collectionVariables.get('konaklamaId'));",
+                  "const found = pm.response.json().some(k => k.id === kid);",
+                  "pm.test('ROLLBACK başarılı: Konaklama hâlâ aktif listede', function () { pm.expect(found).to.be.true; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/konaklamalar/aktif"
+          }
+        },
+        {
+          "name": "3. Başarılı Check-out — COMMIT (Oda -> temizlikte, Ödeme -> Odeme + IslemLog)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Check-out COMMIT edildi (200 OK)', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"odemeTuru\": \"nakit\",\n  \"hataSimulasyonu\": false\n}"
+            },
+            "url": "{{baseUrl}}/konaklamalar/{{konaklamaId}}/check-out"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Yönetim, Raporlama (SP) & Denetim Logları",
+      "item": [
+        {
+          "name": "Aylık Doluluk ve Gelir Raporu (Stored Procedure)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/raporlar/aylik?yil=2026&ay=7",
+              "host": ["{{baseUrl}}"],
+              "path": ["raporlar", "aylik"],
+              "query": [
+                { "key": "yil", "value": "2026" },
+                { "key": "ay", "value": "7" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Tüm Odaları Listele",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/odalar"
+          }
+        },
+        {
+          "name": "Sezon Fiyatlarını Listele",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/sezon-fiyatlari"
+          }
+        },
+        {
+          "name": "Personel Listesi",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/personeller"
+          }
+        },
+        {
+          "name": "Tahsilat (Ödeme) Geçmişi",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/odemeler"
+          }
+        },
+        {
+          "name": "İşlem Logları — Trigger Denetim Kayıtları",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/loglar"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Yetkilendirme Güvenlik Testi (RBAC)",
+      "item": [
+        {
+          "name": "Misafir Token ile Yönetici Raporuna Erişim (403 Beklenir)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Yetkisiz rol engellendi (403 Forbidden)', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/raporlar/aylik?yil=2026&ay=7",
+              "host": ["{{baseUrl}}"],
+              "path": ["raporlar", "aylik"],
+              "query": [
+                { "key": "yil", "value": "2026" },
+                { "key": "ay", "value": "7" }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
